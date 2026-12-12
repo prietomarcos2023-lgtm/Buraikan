@@ -15,182 +15,6 @@ function setViewMode(mode){
   renderCalendar();
 }
 
-// Reglas de disciplina: deben existir antes del primer render del HUD.
-const MB_CHECKS=[
- ['bias','Respeté el sesgo HTF'],
- ['range','Operé un rango H3/H4 a favor'],
- ['confirmation','Esperé confirmación para entrar'],
- ['risk','Respeté el riesgo y el stop planificado'],
- ['fomo','Evité FOMO y entradas impulsivas'],
- ['limit','Respeté mi límite diario de trades'],
- ['plan','Seguí mi plan sin improvisar'],
- ['management','Gestioné la posición según el plan']
-];
-
-// ═══ Buraikan: Hábitos Clase S — guardado local, por día y mes ═══
-const HABITS_STORE_KEY='mtj_habits_class_s_v1';
-const CLASS_S_HABITS=[
- {id:'exercise',label:'Ejercicio',days:[1,2,4,5]},
- {id:'reading',label:'Lectura',days:[0,1,2,3,4,5,6]},
- {id:'meditation',label:'Meditación',days:[0,1,2,3,4,5,6]},
- {id:'sleep',label:'Sueño 7h+',days:[0,1,2,3,4,5,6]},
- {id:'premarket',label:'Plan premercado',days:[1,2,3,4,5]},
- {id:'backtesting',label:'Backtesting sábado',days:[6]}
-];
-let habitsSelectedDate=habitsLocalDate();
-function habitsLocalDate(){const n=new Date();return n.getFullYear()+'-'+String(n.getMonth()+1).padStart(2,'0')+'-'+String(n.getDate()).padStart(2,'0');}
-function habitsRead(){try{const v=JSON.parse(localStorage.getItem(HABITS_STORE_KEY)||'{}');return v&&typeof v==='object'&&!Array.isArray(v)?v:{};}catch(e){return {};}}
-function habitsDay(date){const parts=date.split('-').map(Number);if(parts.length!==3)return null;const d=new Date(parts[0],parts[1]-1,parts[2]);return d.getFullYear()===parts[0]&&d.getMonth()===parts[1]-1&&d.getDate()===parts[2]?d:null;}
-function habitsApplicable(h,date){const d=habitsDay(date);return !!d&&h.days.includes(d.getDay());}
-function habitsSwitchDate(date){if(!habitsDay(date)||date>habitsLocalDate())return;habitsSelectedDate=date;renderStatusPanel();}
-function habitsToggle(id){const habit=CLASS_S_HABITS.find(h=>h.id===id);if(!habit||!habitsApplicable(habit,habitsSelectedDate)||habitsSelectedDate>habitsLocalDate())return;const all=habitsRead(),entry=all[habitsSelectedDate]||{};entry[id]=!entry[id];all[habitsSelectedDate]=entry;try{localStorage.setItem(HABITS_STORE_KEY,JSON.stringify(all));renderStatusPanel();}catch(e){alert('No se pudo guardar el hábito: '+e.message);}}
-function habitsMonthStats(y,m){const all=habitsRead(),days=new Date(y,m+1,0).getDate();let total=0,completed=0;const perHabit=CLASS_S_HABITS.map(h=>({id:h.id,label:h.label,done:0,possible:0}));const last=habitsLocalDate();for(let d=1;d<=days;d++){const date=y+'-'+String(m+1).padStart(2,'0')+'-'+String(d).padStart(2,'0');if(date>last)break;CLASS_S_HABITS.forEach((h,i)=>{if(!habitsApplicable(h,date))return;total++;perHabit[i].possible++;if(all[date]&&all[date][h.id]){completed++;perHabit[i].done++;}});}const active=perHabit.filter(x=>x.possible);const ranked=active.slice().sort((a,b)=>b.done/b.possible-a.done/a.possible||b.done-a.done);const weakest=active.slice().sort((a,b)=>a.done/a.possible-b.done/b.possible||a.done-b.done);return {total,completed,percent:total?Math.round(completed/total*100):0,perHabit,best:ranked[0]||null,weakest:weakest[0]||null};}
-function habitsPanelHTML(){const selected=habitsSelectedDate,record=habitsRead()[selected]||{},today=habitsLocalDate(),stats=habitsMonthStats(curYear,curMonth);const applicable=CLASS_S_HABITS.filter(h=>habitsApplicable(h,selected));const checked=applicable.filter(h=>record[h.id]).length;return '<section class="sp-block class-s-panel" aria-label="Hábitos Clase S">'+
- '<div class="class-s-head"><strong>◇ HÁBITOS CLASE S</strong><span class="class-s-counter">'+stats.completed+' / '+stats.total+'</span></div>'+
- '<div class="class-s-progress" role="progressbar" aria-valuenow="'+stats.percent+'" aria-valuemin="0" aria-valuemax="100"><span style="width:'+stats.percent+'%"></span></div>'+
- '<label class="class-s-date-label">Día a registrar <input aria-label="Fecha de hábitos" type="date" class="class-s-date" value="'+selected+'" max="'+today+'" onchange="habitsSwitchDate(this.value)"></label>'+
- (applicable.length?applicable.map(h=>'<label class="class-s-item"><input type="checkbox" '+(record[h.id]?'checked ':'')+(selected>today?'disabled ':'')+'onchange="habitsToggle(&quot;'+h.id+'&quot;)"><span>'+esc(h.label)+'</span><em>+1</em></label>').join(''):'<div class="class-s-empty">No hay hábitos programados.</div>')+
- '<div class="class-s-footer"><span>Día: '+checked+'/'+applicable.length+'</span><span>Mes: <b>+'+stats.completed+' pts</b></span></div><div class="class-s-meta">Cumplimiento del mes: '+stats.percent+'% · metas según día</div></section>';}
-// ═══ SHADOW TRADER SYSTEM · EXP por hábitos; rangos condicionados a hitos ═══
-const BURIKAN_XP_PER_QUEST=20;
-const BURIKAN_BOSS_BONUS=40; // Una sola bonificación por sábado completado.
-// Cada rango exige EXP, un retiro individual real anotado y una muestra de ejecución evaluada.
-// El campo retiro es una declaración manual: el sistema NO verifica pagos bancarios.
-const BURIKAN_MILESTONES_KEY='mtj_rank_withdrawals_v1';
-const BURIKAN_RANKS=[
- {name:'E',min:0,withdraw:0,trades:0,quality:0,bosses:0},
- {name:'D',min:500,withdraw:300,trades:10,quality:80,bosses:2},
- {name:'C',min:1300,withdraw:1000,trades:25,quality:85,bosses:5},
- {name:'B',min:2800,withdraw:5000,trades:50,quality:88,bosses:10},
- {name:'A',min:5000,withdraw:10000,trades:100,quality:90,bosses:18},
- {name:'S',min:8500,withdraw:25000,trades:150,quality:92,bosses:26},
- {name:'SHADOW MONARCH',min:13000,withdraw:50000,trades:250,quality:95,bosses:52}
-];
-function burikanWithdrawalsRead(){
- try{const v=JSON.parse(localStorage.getItem(BURIKAN_MILESTONES_KEY)||'[]');return Array.isArray(v)?v.filter(x=>x&&typeof x==='object'):[];}catch(e){return [];}
-}
-function burikanWithdrawalStats(){
- const entries=burikanWithdrawalsRead().filter(x=>typeof x.date==='string'&&habitsDay(x.date)&&x.date<=habitsLocalDate()&&Number.isFinite(Number(x.amount))&&Number(x.amount)>0);
- return {entries,max:Math.max(0,...entries.map(x=>Number(x.amount))),total:entries.reduce((n,x)=>n+Number(x.amount),0)};
-}
-function burikanTradingQuality(){
- // Cuentas independientes; las operaciones sin suficientes reglas evaluadas NO cuentan.
- let total=0,qualified=0,correct=0,answered=0;
- const ids=new Set((Array.isArray(accounts)?accounts:[]).map(x=>x.id).filter(Boolean));
- ids.add('default');
- for(const id of ids){
-   const stored=loadAccountData(id);
-   if(!stored||typeof stored!=='object')continue;
-   for(const entry of Object.values(stored)){
-     let trades=[];
-     try{trades=getDayActiveTrades(migrateEntry(entry));}catch(e){continue;}
-     for(const t of trades){
-       total++;
-       const values=MB_CHECKS.map(([k])=>(t.discipline||{})[k]);
-       const assessed=values.filter(x=>x==='yes'||x==='no');
-       if(assessed.length<6)continue;
-       qualified++;answered+=assessed.length;correct+=assessed.filter(x=>x==='yes').length;
-     }
-   }
- }
- return {total,qualified,quality:answered?Math.round(100*correct/answered):0};
-}
-function burikanRankChecks(r,v){
- return [
-  {ok:v.xp>=r.min,text:`${v.xp.toLocaleString('es-PY')} / ${r.min.toLocaleString('es-PY')} EXP`},
-  {ok:v.withdraw.max>=r.withdraw,text:r.withdraw?`Retiro individual ≥ US$ ${r.withdraw.toLocaleString('es-PY')} (máximo registrado: US$ ${v.withdraw.max.toLocaleString('es-PY')})`:'Sin retiro requerido'},
-  {ok:v.trade.qualified>=r.trades,text:`${v.trade.qualified} / ${r.trades} trades evaluados (mín. 6/8 reglas)`},
-  {ok:v.trade.quality>=r.quality&&v.trade.qualified>=r.trades,text:`Disciplina ${v.trade.quality}% / ${r.quality}% mínimo`},
-  {ok:v.bosses>=r.bosses,text:`${v.bosses} / ${r.bosses} sábados de backtesting`}
- ];
-}
-function burikanOpenMilestones(){
- document.getElementById('burikanMilestoneOverlay')?.remove();
- const v=burikanMetrics(),withdrawals=burikanWithdrawalsRead();
- const overlay=document.createElement('div');overlay.id='burikanMilestoneOverlay';overlay.className='mb-overlay';
- const ranks=BURIKAN_RANKS.slice(1).map(r=>{
-  const checks=burikanRankChecks(r,v);return `<section class="hunter-milestone-rank ${v.rank.name===r.name?'rank-current':''}"><h3>RANGO ${esc(r.name)} <span>${checks.every(x=>x.ok)?'✓ DESBLOQUEADO':'BLOQUEADO'}</span></h3>${checks.map(c=>`<div class="hunter-milestone-check ${c.ok?'completed':''}"><span>${c.ok?'✓':'○'}</span>${esc(c.text)}</div>`).join('')}</section>`;
- }).join('');
- const items=withdrawals.map((w,i)=>`<div class="hunter-withdraw-row"><span>${esc(w.date)} · US$ ${Number(w.amount).toLocaleString('es-PY',{minimumFractionDigits:2,maximumFractionDigits:2})}</span><button type="button" onclick="burikanRemoveWithdrawal(${i})" aria-label="Eliminar retiro ${i+1}">Eliminar</button></div>`).join('');
- overlay.innerHTML=`<div class="mb-dialog hunter-milestone-dialog"><div class="mb-dialog-head"><div><strong>◈ ASCENSOS · SISTEMA DEL CAZADOR</strong><p>Rango actual: ${esc(v.rank.name)} · No basta con acumular EXP</p></div><button type="button" class="btn-cancel" onclick="document.getElementById('burikanMilestoneOverlay').remove()">✕</button></div><div class="hunter-milestone-note">Los hitos de retiro son <b>pagos efectivamente recibidos</b>, no P&L flotante ni beneficios simulados. Se anotan manualmente, sin validación bancaria. No cambian el saldo de tus cuentas.</div><div class="hunter-milestone-form"><label>Fecha del retiro<input id="hunterWithdrawDate" type="date" max="${habitsLocalDate()}" value="${habitsLocalDate()}"></label><label>Importe recibido (USD)<input id="hunterWithdrawAmount" type="number" min="0.01" max="100000000" step="0.01" placeholder="300.00"></label><button type="button" class="btn-save" onclick="burikanAddWithdrawal()">Registrar retiro</button></div><div class="hunter-withdraw-list"><strong>RETIROS REGISTRADOS · ${withdrawals.length}</strong>${items||'<p>Todavía no registraste retiros.</p>'}</div><div class="hunter-rank-grid">${ranks}</div><p class="hunter-milestone-note">Cada ascenso requiere TODOS sus requisitos y los de los rangos anteriores. La calidad se calcula desde las reglas marcadas en tu journal, no desde tu P&L. Registro personal: no es certificación externa de rentabilidad.</p><div class="mb-actions"><button type="button" class="btn-cancel" onclick="document.getElementById('burikanMilestoneOverlay').remove()">Cerrar</button></div></div>`;
- document.body.appendChild(overlay);overlay.addEventListener('click',e=>{if(e.target===overlay)overlay.remove();});
-}
-function burikanAddWithdrawal(){
- const date=document.getElementById('hunterWithdrawDate')?.value,amount=Number(document.getElementById('hunterWithdrawAmount')?.value);
- if(!habitsDay(date)||date>habitsLocalDate()||!Number.isFinite(amount)||amount<=0||amount>100000000){alert('Ingresá una fecha válida y un retiro positivo realmente cobrado.');return;}
- const list=burikanWithdrawalsRead();list.push({date,amount:Math.round(amount*100)/100});
- try{localStorage.setItem(BURIKAN_MILESTONES_KEY,JSON.stringify(list));renderHunterHud();burikanOpenMilestones();}catch(e){alert('No se pudo guardar el retiro: '+e.message);}
-}
-function burikanRemoveWithdrawal(i){
- if(!confirm('¿Eliminar este retiro registrado?'))return;
- const list=burikanWithdrawalsRead();if(i<0||i>=list.length)return;list.splice(i,1);
- try{localStorage.setItem(BURIKAN_MILESTONES_KEY,JSON.stringify(list));renderHunterHud();burikanOpenMilestones();}catch(e){alert('No se pudo actualizar: '+e.message);}
-}
-function burikanLevel(totalXp){
- let level=1,remaining=totalXp,needed=100;
- while(remaining>=needed&&level<999){remaining-=needed;level++;needed=100+(level-1)*25;}
- return {level,remaining,needed,percent:Math.min(100,Math.round(100*remaining/needed))};
-}
-function burikanMetrics(){
- const records=habitsRead(),today=habitsLocalDate();let done=0,bosses=0;
- for(const [date,entry] of Object.entries(records)){
-   if(!habitsDay(date)||date>today||!entry||typeof entry!=='object')continue;
-   CLASS_S_HABITS.forEach(h=>{
-     if(entry[h.id]===true&&habitsApplicable(h,date)){
-       done++;if(h.id==='backtesting')bosses++;
-     }
-   });
- }
- const xp=done*BURIKAN_XP_PER_QUEST+bosses*BURIKAN_BOSS_BONUS;
- const level=burikanLevel(xp);
-
- const now=habitsDay(today),weekday=now.getDay();
- const daysUntilSaturday=(6-weekday+7)%7;
- const saturday=new Date(now.getFullYear(),now.getMonth(),now.getDate()+daysUntilSaturday);
- const satDate=saturday.getFullYear()+'-'+String(saturday.getMonth()+1).padStart(2,'0')+'-'+String(saturday.getDate()).padStart(2,'0');
- const bossComplete=!!(records[satDate]&&records[satDate].backtesting===true);
- // Racha de días con TODAS las misiones programadas; hoy incompleto no rompe la racha.
- let streak=0,day=new Date(now.getFullYear(),now.getMonth(),now.getDate());
- for(let i=0;i<366;i++){
-   const key=day.getFullYear()+'-'+String(day.getMonth()+1).padStart(2,'0')+'-'+String(day.getDate()).padStart(2,'0');
-   const scheduled=CLASS_S_HABITS.filter(h=>habitsApplicable(h,key));
-   if(!scheduled.every(h=>records[key]&&records[key][h.id]===true)){
-     if(i===0){day.setDate(day.getDate()-1);continue;}
-     break;
-   }
-   streak++;day.setDate(day.getDate()-1);
- }
- const withdraw=burikanWithdrawalStats(),trade=burikanTradingQuality();
- const v={xp,done,bosses,level,streak,bossComplete,satDate,withdraw,trade};
- let rank=BURIKAN_RANKS[0],nextRank=null;
- for(const candidate of BURIKAN_RANKS.slice(1)){
-   if(burikanRankChecks(candidate,v).every(c=>c.ok))rank=candidate;
-   else{nextRank=candidate;break;}
- }
- return {...v,rank,nextRank};
-}
-function renderHunterHud(){
- const el=document.getElementById('hunterHud');if(!el)return;
- const v=burikanMetrics(),month=habitsMonthStats(curYear,curMonth);
- const width=2*Math.PI*43,offset=width*(1-v.level.percent/100);
- const rankLabel=v.rank.name==='SHADOW MONARCH'?'MONARCH':v.rank.name;
- const pending=v.nextRank?burikanRankChecks(v.nextRank,v).filter(c=>!c.ok):[];
- const nextRank=v.nextRank?'RANGO '+v.nextRank.name+' BLOQUEADO · '+pending.length+' hitos pendientes':'SHADOW MONARCH DESBLOQUEADO';
- el.innerHTML=`<div class="hunter-hud-grid">
-  <div class="hud-id-block"><div class="hud-kicker"><span class="hud-signal"></span>SISTEMA DEL CAZADOR <span class="hud-online">● ONLINE</span></div>
-   <div class="hud-identity"><div class="hud-ring"><svg viewBox="0 0 110 110" role="img" aria-label="Nivel ${v.level.level}, progreso ${v.level.percent}%"><circle cx="55" cy="55" r="43" class="hud-ring-bg"/><circle cx="55" cy="55" r="43" class="hud-ring-fill" style="stroke-dasharray:${width};stroke-dashoffset:${offset}"/></svg><div class="hud-ring-inner"><span>LVL</span><strong>${v.level.level}</strong></div></div>
-     <div class="hud-user"><span class="hud-overline">HUNTER PROFILE · BURIKAN</span><strong>SHADOW TRADER</strong><span class="hud-subtitle">El proceso es la misión. El capital, una consecuencia.</span><div class="hud-rank-row"><span class="hud-rank">RANGO ${rankLabel}</span><span class="hud-next">${nextRank}</span></div></div>
-   </div>
-  </div>
-  <div class="hud-xp-block"><div class="hud-xp-top"><span>◈ EXPERIENCIA DEL CAZADOR</span><strong>${v.xp.toLocaleString('es-PY')} EXP</strong></div><div class="hud-xp-track" role="progressbar" aria-label="Experiencia del nivel" aria-valuenow="${v.level.percent}" aria-valuemin="0" aria-valuemax="100"><span style="width:${v.level.percent}%"></span></div><div class="hud-xp-caption"><span>NIVEL ${v.level.level} → ${v.level.level+1}</span><span>${v.level.remaining} / ${v.level.needed} EXP</span></div>
-    <div class="hud-metrics"><div><span>CONSTANCIA DEL MES</span><strong>${month.percent}%</strong></div><div><span>RACHA PERFECTA</span><strong>${v.streak} <small>días</small></strong></div><div><span>QUESTS COMPLETADAS</span><strong>${v.done}</strong></div></div>
-  </div>
-  <div class="hud-boss-block"><div class="hud-boss-heading"><span>⚔ WEEKLY BOSS</span><span class="hud-boss-state ${v.bossComplete?'done':''}">${v.bossComplete?'COMPLETADO':v.satDate>habitsLocalDate()?'PRÓXIMAMENTE':'PENDIENTE'}</span></div><strong>BACKTESTING SÁBADO</strong><p>Revisión de trades + backtesting de tus pares</p><div class="hud-boss-footer"><span>+60 EXP AL COMPLETAR</span><span>${v.bosses} victorias históricas</span></div></div>
- <div class="hud-milestone-footer"><div><strong>PRÓXIMO ASCENSO · ${v.nextRank?'RANGO '+esc(v.nextRank.name):'MÁXIMO'}</strong><small>${v.nextRank?esc(pending[0]?.text||'Requisitos completos'):'Todos los hitos completados'}</small></div><button type="button" onclick="burikanOpenMilestones()">⚔ VER HITOS Y RETIROS</button></div>
- </div>`;
-}
-function habitsReviewHTML(y,m){const v=habitsMonthStats(y,m);return '<section class="class-s-review"><div class="class-s-review-title">◇ HÁBITOS CLASE S <strong>+'+v.completed+' puntos</strong></div><p>'+v.completed+' / '+v.total+' hábitos programados completados · '+v.percent+'% de constancia</p><div class="class-s-review-grid"><div><small>Más constante</small><strong>'+esc(v.best?v.best.label:'Sin datos')+'</strong></div><div><small>A reforzar</small><strong>'+esc(v.weakest?v.weakest.label:'Sin datos')+'</strong></div></div><div class="class-s-review-breakdown">'+v.perHabit.filter(h=>h.possible).map(h=>'<span>'+esc(h.label)+': '+h.done+'/'+h.possible+'</span>').join('')+'</div></section>';}
-
 // ══ CALIDAD DE SETUP — editable ══
 const LS_SETUPQ='mtj_setup_quality_v1';
 const SETUPQ_DEFAULT=[
@@ -265,7 +89,7 @@ function normalizeTradeImages(t){
     imageNotas:isLegacy?[notes[0]||'','',notes[1]||'',notes[2]||'']:[notes[0]||'',notes[1]||'',notes[2]||'',notes[3]||'']
   };
 }
-const EMPTY_TRADE=()=>({type:null,result:'',pair:'',session:'',executionType:'',setupType:'',setup:'',notas:'',images:[null,null,null,null],imageNotas:['','','',''],discipline:{},errorTag:'',lesson:'',htfDirection:'',rangeTF:'',entryModel:'',plannedRR:'',riskAmount:''});
+const EMPTY_TRADE=()=>({type:null,result:'',pair:'',session:'',executionType:'',setupType:'',setup:'',notas:'',images:[null,null,null,null],imageNotas:['','','',''],discipline:{},errorTag:'',lesson:'',htfDirection:'',rangeTF:'',entryModel:'',plannedRR:'',riskAmount:'',entryTime:'',exitTime:'',exitNextDay:false});
 const SESSION_OPTIONS=['Asia','London Lunch','New York'];
 function normalizeSessionValue(s){
   const v=String(s||'').trim();
@@ -304,18 +128,8 @@ function switchAccount(id){
   data=loadAccountData(id);config=loadAccountConfig(id);
   const acct=accounts.find(a=>a.id===id);
   if(acct)config.capital=config.capital||acct.balanceInicial||5000;
-  migrateAllData();loadAvisos();renderTicker();renderAccountBar();renderCalendar();renderSideAcctInfo();renderRiskCard();renderStatusPanel();
-// Inject PDF button
-(function(){
-  var existing=document.getElementById('btnExportPDF');
-  if(!existing){
-    var hdrRight=document.querySelector('.header-right');
-    if(hdrRight){
-      var noteBtn=document.createElement('button');noteBtn.id='btnMonthNote';noteBtn.className='hdr-btn';noteBtn.textContent='Nota Mes';noteBtn.onclick=openMonthNote;noteBtn.title='Escribir un resumen del mes (se incluye en el PDF)';hdrRight.appendChild(noteBtn);
-      var btn=document.createElement('button');btn.id='btnExportPDF';btn.className='hdr-btn';btn.textContent='PDF Mes';btn.onclick=exportCalendarPDF;btn.title='Descargar calendario del mes como PDF';hdrRight.appendChild(btn);
-    }
-  }
-})();
+  migrateAllData();renderAccountBar();renderCalendar();renderSideAcctInfo();renderRiskCard();renderStatusPanel();
+
 
 }
 
@@ -375,16 +189,15 @@ function renderRiskCard(){
 function renderStatusPanel(){
   const el=document.getElementById('statusPanel');if(!el)return;
 
-  renderHunterHud();
   const tableHtml=renderSetupQTable();
 
   if(viewMode==='global'){
-    el.innerHTML='<div class="sp-block"><div class="sp-status-row"><span class="sp-dot personal"></span><span class="sp-status-label personal">Vista Global</span></div></div>'+tableHtml+habitsPanelHTML();
+    el.innerHTML='<div class="sp-block"><div class="sp-status-row"><span class="sp-dot personal"></span><span class="sp-status-label personal">Vista Global</span></div></div>'+tableHtml;
     return;
   }
 
   const acct=accounts.find(function(a){return a.id===activeAccountId;});
-  if(!acct){el.innerHTML=tableHtml+habitsPanelHTML();return;}
+  if(!acct){el.innerHTML=tableHtml;return;}
 
   const cap0=acct.balanceInicial||5000;
   const pnl=Object.values(data).filter(function(e){return e&&e.totalResult!==undefined;}).reduce(function(s,e){return s+Number(e.totalResult||0);},0);
@@ -431,7 +244,7 @@ function renderStatusPanel(){
     '</div>';
   }
 
-  el.innerHTML='<div class="sp-block">'+statusHtml+'</div>'+bodyHtml+tableHtml+habitsPanelHTML();
+  el.innerHTML='<div class="sp-block">'+statusHtml+'</div>'+bodyHtml+tableHtml;
 }
 
 function key(y,m,d){return y+'-'+String(m+1).padStart(2,'0')+'-'+String(d).padStart(2,'0');}
@@ -688,7 +501,7 @@ function setFilter(f){
   renderCalendar();
 }
 
-function changeMonth(dir){curMonth+=dir;if(curMonth>11){curMonth=0;curYear++;}if(curMonth<0){curMonth=11;curYear--;}renderCalendar();renderStatusPanel();}
+function changeMonth(dir){curMonth+=dir;if(curMonth>11){curMonth=0;curYear++;}if(curMonth<0){curMonth=11;curYear--;}renderCalendar();}
 
 let currentModalKey=null;
 
@@ -702,7 +515,7 @@ function openDayModal(k){
   currentDayTrades=[0,1,2].map(function(i){
     if(existingTrades[i]){
       const t=existingTrades[i];
-      return{type:t.type||null,result:t.result!==undefined?String(t.result):'',pair:t.pair||'',session:normalizeSessionValue(t.session)||'',executionType:t.executionType||'',setupType:t.setupType||'',setup:t.setup||'',notas:t.notas||'',images:normalizeTradeImages(t).images,imageNotas:normalizeTradeImages(t).imageNotas,discipline:t.discipline||{},errorTag:t.errorTag||'',lesson:t.lesson||'',htfDirection:t.htfDirection||'',rangeTF:t.rangeTF||'',entryModel:t.entryModel||'',plannedRR:t.plannedRR||'',riskAmount:t.riskAmount||''};
+      return{type:t.type||null,result:t.result!==undefined?String(t.result):'',pair:t.pair||'',session:normalizeSessionValue(t.session)||'',executionType:t.executionType||'',setupType:t.setupType||'',setup:t.setup||'',notas:t.notas||'',images:normalizeTradeImages(t).images,imageNotas:normalizeTradeImages(t).imageNotas,discipline:t.discipline||{},errorTag:t.errorTag||'',lesson:t.lesson||'',htfDirection:t.htfDirection||'',rangeTF:t.rangeTF||'',entryModel:t.entryModel||'',plannedRR:t.plannedRR||'',riskAmount:t.riskAmount||'',entryTime:validTradeTime(t.entryTime),exitTime:validTradeTime(t.exitTime),exitNextDay:!!t.exitNextDay};
     }
     return EMPTY_TRADE();
   });
@@ -740,7 +553,7 @@ function buildTradePanel(t,i){
     imgHTML+='<textarea class="form-textarea" id="imgNota_'+i+'_'+si+'" placeholder="Nota de esta imagen..." rows="2" oninput="onImgNotaInput('+i+','+si+')" style="margin-top:4px;font-size:11px;min-height:38px">'+esc(nota)+'</textarea>';
     imgHTML+='</div>';
   }
-  return '<div class="trade-panel" id="tradePanel'+i+'" style="display:none"><div class="result-type"><button class="type-btn'+(t.type==='TP'?' tp-active':'')+'" id="btnTP_'+i+'" onclick="setTradeType('+i+',\'TP\')">TP Ganado</button><button class="type-btn'+(t.type==='BE'?' be-active':'')+'" id="btnBE_'+i+'" onclick="setTradeType('+i+',\'BE\')">BE</button><button class="type-btn'+(t.type==='SL'?' sl-active':'')+'" id="btnSL_'+i+'" onclick="setTradeType('+i+',\'SL\')">SL Perdido</button></div><div class="form-row"><div class="form-group"><label class="form-label">Resultado ($)</label><input type="number" class="form-input" id="fRes_'+i+'" placeholder="45.50" step="0.01" value="'+esc(t.result)+'" oninput="onTradeInput('+i+')"></div><div class="form-group"><label class="form-label">Par</label><select class="form-select" id="fPair_'+i+'" onchange="onTradeInput('+i+')"><option value="">-- Par --</option>'+pairOpts+'</select></div></div><div class="form-row-3"><div class="form-group"><label class="form-label">Sesion</label><select class="form-select" id="fSess_'+i+'" onchange="onTradeInput('+i+')"><option value="">-- Sesion --</option>'+sessOpts+'</select></div><div class="form-group"><label class="form-label">Ejecucion</label><select class="form-select" id="fExec_'+i+'" onchange="onTradeInput('+i+')"><option value="">-- Ejecucion --</option>'+execOpts+'</select></div><div class="form-group"><label class="form-label">Setup CRT</label><select class="form-select" id="fSetupType_'+i+'" onchange="onTradeInput('+i+')">'+setupOpts+'</select></div></div><div class="form-row"><div class="form-group full"><label class="form-label">Detalle entrada</label><input type="text" class="form-input" id="fSetup_'+i+'" placeholder="Purge + OB H1 + FVG M5" value="'+esc(t.setup)+'" oninput="onTradeInput('+i+')"></div></div><div class="form-row"><div class="form-group full"><label class="form-label">Notas del trade</label><textarea class="form-textarea" id="fNotas_'+i+'" placeholder="Que salio bien? Que mejorar?" oninput="onTradeInput('+i+')">'+esc(t.notas)+'</textarea></div></div><div class="form-group" style="margin-top:12px"><label class="form-label">Screenshots (4 imágenes con notas)</label>'+imgHTML+'</div>'+buildDisciplineForm(t,i)+'</div>';
+  return '<div class="trade-panel" id="tradePanel'+i+'" style="display:none"><div class="result-type"><button class="type-btn'+(t.type==='TP'?' tp-active':'')+'" id="btnTP_'+i+'" onclick="setTradeType('+i+',\'TP\')">TP Ganado</button><button class="type-btn'+(t.type==='BE'?' be-active':'')+'" id="btnBE_'+i+'" onclick="setTradeType('+i+',\'BE\')">BE</button><button class="type-btn'+(t.type==='SL'?' sl-active':'')+'" id="btnSL_'+i+'" onclick="setTradeType('+i+',\'SL\')">SL Perdido</button></div><div class="form-row"><div class="form-group"><label class="form-label">Resultado ($)</label><input type="number" class="form-input" id="fRes_'+i+'" placeholder="45.50" step="0.01" value="'+esc(t.result)+'" oninput="onTradeInput('+i+')"></div><div class="form-group"><label class="form-label">Par</label><select class="form-select" id="fPair_'+i+'" onchange="onTradeInput('+i+')"><option value="">-- Par --</option>'+pairOpts+'</select></div></div><div class="form-row-3"><div class="form-group"><label class="form-label">Sesion</label><select class="form-select" id="fSess_'+i+'" onchange="onTradeInput('+i+')"><option value="">-- Sesion --</option>'+sessOpts+'</select></div><div class="form-group"><label class="form-label">Ejecucion</label><select class="form-select" id="fExec_'+i+'" onchange="onTradeInput('+i+')"><option value="">-- Ejecucion --</option>'+execOpts+'</select></div><div class="form-group"><label class="form-label">Setup CRT</label><select class="form-select" id="fSetupType_'+i+'" onchange="onTradeInput('+i+')">'+setupOpts+'</select></div></div>'+tradeTimeFields(t,i)+'<div class="form-row"><div class="form-group full"><label class="form-label">Detalle entrada</label><input type="text" class="form-input" id="fSetup_'+i+'" placeholder="Purge + OB H1 + FVG M5" value="'+esc(t.setup)+'" oninput="onTradeInput('+i+')"></div></div><div class="form-row"><div class="form-group full"><label class="form-label">Notas del trade</label><textarea class="form-textarea" id="fNotas_'+i+'" placeholder="Que salio bien? Que mejorar?" oninput="onTradeInput('+i+')">'+esc(t.notas)+'</textarea></div></div><div class="form-group" style="margin-top:12px"><label class="form-label">Screenshots (4 imágenes con notas)</label>'+imgHTML+'</div>'+buildDisciplineForm(t,i)+'</div>';
 }
 
 function switchTradeTab(idx){
@@ -768,6 +581,7 @@ function onTradeInput(tradeIdx){
   t.setupType=document.getElementById('fSetupType_'+tradeIdx)?document.getElementById('fSetupType_'+tradeIdx).value:'';
   t.setup=document.getElementById('fSetup_'+tradeIdx)?document.getElementById('fSetup_'+tradeIdx).value:'';
   t.notas=document.getElementById('fNotas_'+tradeIdx)?document.getElementById('fNotas_'+tradeIdx).value:'';
+  syncTradeTimes(tradeIdx);
   syncDisciplineForm(tradeIdx);
   updateDaySummary();
   const tab=document.getElementById('tradeTab'+tradeIdx);const hasData=t.result!=='';
@@ -853,12 +667,14 @@ function saveDay(){
   const k=currentModalKey;
   const dateObj=new Date(k+'T12:00:00');
   const weekdays=['Domingo','Lunes','Martes','Miercoles','Jueves','Viernes','Sabado'];
+  currentDayTrades.forEach((t,i)=>syncTradeTimes(i));
   onTradeInput(activeTradeTab);
+  if(currentDayTrades.some(t=>t.result!=='' && t.entryTime && t.exitTime && tradeDuration(t)===null)){alert('Revisá la hora de salida. Si cerraste al día siguiente, marcá esa opción.');return;}
   const tradesWithData=currentDayTrades.filter(function(t){return t.result!==''&&t.result!==null;});
   if(!tradesWithData.length){delete data[k];saveAccountData(activeAccountId,data);closeTradeModal();renderCalendar();toast('Sin trades -- dia limpiado');return;}
   const totalResult=tradesWithData.reduce(function(s,t){return s+(parseFloat(t.result)||0);},0);
   currentDayTrades.forEach((t,i)=>syncDisciplineForm(i));
-  const cleanTrades=currentDayTrades.map(function(t){return{type:t.type,result:t.result!==''?parseFloat(t.result):'',pair:t.pair,session:normalizeSessionValue(t.session),executionType:t.executionType,setupType:t.setupType,setup:t.setup,notas:t.notas,images:[t.images[0]||null,t.images[1]||null,t.images[2]||null,t.images[3]||null],imageNotas:[t.imageNotas[0]||'',t.imageNotas[1]||'',t.imageNotas[2]||'',t.imageNotas[3]||''],discipline:t.discipline||{},errorTag:t.errorTag||'',lesson:t.lesson||'',htfDirection:t.htfDirection||'',rangeTF:t.rangeTF||'',entryModel:t.entryModel||'',plannedRR:t.plannedRR||'',riskAmount:t.riskAmount||''};});
+  const cleanTrades=currentDayTrades.map(function(t){return{type:t.type,result:t.result!==''?parseFloat(t.result):'',pair:t.pair,session:normalizeSessionValue(t.session),executionType:t.executionType,setupType:t.setupType,setup:t.setup,notas:t.notas,images:[t.images[0]||null,t.images[1]||null,t.images[2]||null,t.images[3]||null],imageNotas:[t.imageNotas[0]||'',t.imageNotas[1]||'',t.imageNotas[2]||'',t.imageNotas[3]||''],discipline:t.discipline||{},errorTag:t.errorTag||'',lesson:t.lesson||'',htfDirection:t.htfDirection||'',rangeTF:t.rangeTF||'',entryModel:t.entryModel||'',plannedRR:t.plannedRR||'',riskAmount:t.riskAmount||'',entryTime:validTradeTime(t.entryTime),exitTime:validTradeTime(t.exitTime),exitNextDay:!!t.exitNextDay};});
   data[k]={trades:cleanTrades,totalResult:totalResult,weekday:weekdays[dateObj.getDay()],accountId:activeAccountId,result:totalResult,type:cleanTrades[0]?cleanTrades[0].type:null,pair:cleanTrades[0]?cleanTrades[0].pair:'',session:cleanTrades[0]?normalizeSessionValue(cleanTrades[0].session):''};
   saveAccountData(activeAccountId,data);
   if(activeAccountId==='default')localStorage.setItem('mtj_data',JSON.stringify(data));
@@ -942,9 +758,9 @@ function renderConsolidado(){
 
 function exportBackup(){
   const backup={_version:2,_exportedAt:new Date().toISOString(),data:{}};
-  for(let i=0;i<localStorage.length;i++){const k=localStorage.key(i);if(k&&(k===LS_ACCOUNTS||k===LS_DATA_LEGACY||k===LS_CFG_LEGACY||k.startsWith(LS_DATA_PFX)||k.startsWith(LS_CFG_PFX)||k.startsWith('mtj_review_v1_')||k===HABITS_STORE_KEY||k===BURIKAN_MILESTONES_KEY))backup.data[k]=localStorage.getItem(k);}
+  for(let i=0;i<localStorage.length;i++){const k=localStorage.key(i);if(k&&(k===LS_ACCOUNTS||k===LS_DATA_LEGACY||k===LS_CFG_LEGACY||k.startsWith(LS_DATA_PFX)||k.startsWith(LS_CFG_PFX)||k.startsWith('mtj_review_v1_')))backup.data[k]=localStorage.getItem(k);}
   const blob=new Blob([JSON.stringify(backup,null,2)],{type:'application/json'});const url=URL.createObjectURL(blob);
-  const a=document.createElement('a');a.href=url;a.download='buraikan-backup-'+new Date().toISOString().slice(0,10)+'.json';document.body.appendChild(a);a.click();document.body.removeChild(a);URL.revokeObjectURL(url);toast('Backup exportado');
+  const a=document.createElement('a');a.href=url;a.download='mareblu-backup-'+new Date().toISOString().slice(0,10)+'.json';document.body.appendChild(a);a.click();document.body.removeChild(a);URL.revokeObjectURL(url);toast('Backup exportado');
 }
 function importBackup(){
   const input=document.createElement('input');input.type='file';input.accept='.json';
@@ -958,11 +774,11 @@ function importBackup(){
 }
 
 let intelCurTab='dashboard';
-function openIntel(){migrateAllData();document.getElementById('intelPanel').classList.add('open');renderIntel(intelCurTab);}
+function openIntel(){migrateAllData();document.getElementById('intelPanel').classList.add('open');switchIntelTab(intelCurTab);}
 function closeIntel(){document.getElementById('intelPanel').classList.remove('open');}
 function switchIntelTab(tab){
   intelCurTab=tab;document.querySelectorAll('.intel-tab').forEach(function(el){el.classList.remove('active');});
-  const tabs=['dashboard','pares','sesiones','dias','setups','insights'];const idx=tabs.indexOf(tab);if(idx>=0)document.querySelectorAll('.intel-tab')[idx].classList.add('active');
+  const tabs=['dashboard','pares','sesiones','dias','setups','horas','insights','contexto'];const idx=tabs.indexOf(tab);if(idx>=0)document.querySelectorAll('.intel-tab')[idx].classList.add('active');
   renderIntel(tab);
 }
 function analizarPatronesTrading(){
@@ -972,7 +788,12 @@ function analizarPatronesTrading(){
   return{porPar:groupBy('pair'),porSession:groupBy('session'),porSetup:groupBy('setupType'),porDia:groupBy('weekday').sort(function(a,b){return dayOrder.indexOf(a.name)-dayOrder.indexOf(b.name);}),porExec:groupBy('executionType'),total:all.length};
 }
 function renderIntel(tab){
-  const p=analizarPatronesTrading();const el=document.getElementById('intelContent');
+  const el=document.getElementById('intelContent');
+  document.getElementById('cleanIntelContext').hidden=tab!=='contexto';
+  el.hidden=tab==='contexto';
+  if(tab==='contexto'){updateSidebar();return;}
+  if(tab==='horas'){el.innerHTML=tradeHourPanel('intel');return;}
+  const p=analizarPatronesTrading();
   if(!p.total){el.innerHTML='<div class="i-empty">No hay operaciones registradas. Registra trades para ver inteligencia.</div>';return;}
   if(tab==='dashboard')el.innerHTML=renderIntelDashboard(p);
   else if(tab==='pares')el.innerHTML=renderIntelTable(p.porPar,'Por Par','Par');
@@ -1010,7 +831,7 @@ function renderHeatmap(tab){
   const el=document.getElementById('heatmapContent');if(!el)return;
   const trades=getAllIndividualTrades().filter(function(t){return t.result!==''&&t.result!==undefined;});
   if(!trades.length){el.innerHTML='<div class="i-empty">Sin trades registrados.</div>';return;}
-  if(tab==='hora')el.innerHTML=renderHeatmapGrid(trades);
+  if(tab==='hora')el.innerHTML=tradeHourPanel('heatmap');
   else if(tab==='dia')el.innerHTML=renderHeatmapDia(trades);
   else if(tab==='sesion')el.innerHTML=renderHeatmapSesion(trades);
 }
@@ -1061,10 +882,10 @@ function exportCalendarPDF(){
   const daysInMonth=new Date(curYear,curMonth+1,0).getDate();
   const monthEntries=getMonthEntries(curYear,curMonth);
   let totalPnl=0,greenCount=0,redCount=0;
-  monthEntries.forEach(function(e){const r=getDayTotalResult(e);if(r!==null){totalPnl+=r;if(r>0)greenCount++;else if(r<0)redCount++;}});
+  monthEntries.forEach(function(e){const r=getDayTotalResult(e);if(r!==null){totalPnl+=r;if(r>0)greenCount++;else redCount++;}});
 
   let cells='';
-  const dias=['LUN','MAR','MIÉ','JUE','VIE','SÁB','DOM'];
+  const dias=['LUN','MAR','MIE','JUE','VIE','SAB','DOM'];
   dias.forEach(function(d){cells+='<div class="cal-hdr">'+d+'</div>';});
   for(let i=0;i<offset;i++)cells+='<div class="cal-cell empty"></div>';
   for(let d=1;d<=daysInMonth;d++){
@@ -1078,17 +899,11 @@ function exportCalendarPDF(){
     const types=activeTrades.map(function(t){return t.type;}).filter(Boolean);
     const badge=types.includes('TP')&&types.includes('SL')?'±':types.includes('TP')?'TP':types.includes('SL')?'SL':types.includes('BE')?'BE':'';
     const badgeCls=badge==='BE'?'be':(r>=0?'tp':'sl');
-    const tradesCount=activeTrades.length;
-    const bgClass=hasData?(r>=0?'pos':'neg'):'neutral';
-    const pnlColor=hasData?(r>=0?'#0f8f68':'#c23a4b'):'#6f7d90';
-    cells+='<div class="cal-cell '+bgClass+'">';
+    const bgColor=hasData?(r>=0?'#e8f5e9':'#ffebee'):'#fff';
+    const pnlColor=hasData?(r>=0?'#1b5e20':'#b71c1c'):'';
+    cells+='<div class="cal-cell" style="background:'+bgColor+'">';
     cells+='<div class="day-n">'+d+(badge?'<span class="bdg '+badgeCls+'">'+badge+'</span>':'')+'</div>';
-    if(hasData){
-      cells+='<div class="pnl" style="color:'+pnlColor+'">'+fmt$(r)+'</div>';
-      cells+='<div class="cell-meta">'+tradesCount+' '+(tradesCount===1?'trade':'trades')+'</div>';
-    } else {
-      cells+='<div class="pnl muted">—</div><div class="cell-meta">Sin operaciones</div>';
-    }
+    if(hasData)cells+='<div class="pnl" style="color:'+pnlColor+'">'+fmt$(r)+'</div>';
     if(pairStr)cells+='<div class="pair">'+pairStr+'</div>';
     cells+='</div>';
   }
@@ -1096,118 +911,14 @@ function exportCalendarPDF(){
   const m=calcMonthStats();
   const monthNote=getMonthNote();
   const noteHtml=monthNote?'<div class="month-note"><div class="month-note-lbl">Resumen del mes</div><div class="month-note-txt">'+esc(monthNote).replace(/\n/g,'<br>')+'</div></div>':'';
-  const title='Buraikan Journal · '+meses[curMonth]+' '+curYear;
-  const html='<!DOCTYPE html><html><head><meta charset="UTF-8"><title>'+title+'</title><style>*{margin:0;padding:0;box-sizing:border-box;}body{font-family:Arial,sans-serif;padding:18px;color:#0b1524;background:#fff;}h1{font-size:22px;letter-spacing:.5px;margin-bottom:2px;}h2{font-size:13px;color:#58708d;font-weight:600;margin-top:2px;}.topbar{display:flex;justify-content:space-between;align-items:flex-start;gap:16px;padding-bottom:14px;margin-bottom:14px;border-bottom:2px solid #0d2239;}.brand-kicker{font-size:11px;text-transform:uppercase;letter-spacing:1.4px;color:#0aa1d6;font-weight:700;margin-bottom:6px;}.brand-sub{font-size:12px;color:#6c7f95;margin-top:4px;}.stats{display:grid;grid-template-columns:repeat(5,minmax(86px,1fr));gap:10px;min-width:52%;}.stat{border:1px solid #d7e0ea;border-radius:10px;padding:10px 8px;text-align:center;background:linear-gradient(180deg,#ffffff 0%,#f7fafc 100%);}.stat-val{font-size:18px;font-weight:800;line-height:1.15;}.stat-lbl{font-size:10px;color:#6f7d90;text-transform:uppercase;letter-spacing:.6px;margin-top:4px;}.print-block{border:1px solid #dce6ef;border-radius:12px;padding:12px;background:#fbfdff;}.cal{display:grid;grid-template-columns:repeat(7,1fr);gap:6px;margin-top:10px;}.cal-hdr{text-align:center;font-size:10px;font-weight:800;color:#56708f;padding:6px 0;border-bottom:1px solid #d7e0ea;text-transform:uppercase;letter-spacing:.8px;}.cal-cell{min-height:102px;border:1px solid #dbe6ef;border-radius:10px;padding:8px;display:flex;flex-direction:column;background:#ffffff;}.cal-cell.empty{border:none;background:transparent;min-height:0;padding:0;}.cal-cell.pos{background:linear-gradient(180deg,#f6fffb 0%,#e8faf2 100%);}.cal-cell.neg{background:linear-gradient(180deg,#fff8f8 0%,#ffeded 100%);}.day-n{font-size:11px;font-weight:800;color:#1d2f44;display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;}.bdg{font-size:8px;padding:2px 5px;border-radius:999px;font-weight:800;letter-spacing:.3px;}.bdg.tp{background:#d9f7ea;color:#0d7d59;}.bdg.sl{background:#ffdce1;color:#b42336;}.bdg.be{background:#dce8f6;color:#31557e;}.pnl{font-size:16px;font-weight:800;text-align:center;flex:1;display:flex;align-items:center;justify-content:center;}.pnl.muted{color:#afbac7;font-weight:700;}.cell-meta{font-size:9px;color:#72849a;text-align:center;text-transform:uppercase;letter-spacing:.4px;}.pair{font-size:10px;font-weight:800;color:#13263d;text-align:center;margin-top:6px;line-height:1.25;}.footer{margin-top:16px;font-size:10px;color:#8392a4;text-align:right;}.month-note{margin-top:16px;padding:14px 16px;border:1px solid #e3dcc2;border-left:4px solid #d6a532;border-radius:10px;background:linear-gradient(180deg,#fffdf6 0%,#fbf7e9 100%);}.month-note-lbl{font-size:10px;font-weight:800;color:#8E7523;text-transform:uppercase;letter-spacing:0.9px;margin-bottom:8px;}.month-note-txt{font-size:12px;color:#1f2937;line-height:1.6;white-space:pre-wrap;}.legend{display:flex;gap:12px;flex-wrap:wrap;margin-top:12px;font-size:10px;color:#6b7d90;}.legend span{display:inline-flex;align-items:center;gap:5px;}.swatch{width:10px;height:10px;border-radius:99px;display:inline-block;border:1px solid rgba(0,0,0,.08);}.sw-pos{background:#dff7ec;}.sw-neg{background:#ffe0e4;}.sw-neu{background:#edf2f7;}@page{size:A4 landscape;margin:12mm;}@media print{body{padding:0;}.print-block{break-inside:avoid;}}</style></head><body>';
+  const html='<!DOCTYPE html><html><head><meta charset="UTF-8"><title>Mareblu Journal - '+meses[curMonth]+' '+curYear+'</title><style>*{margin:0;padding:0;box-sizing:border-box;}body{font-family:Arial,sans-serif;padding:20px;color:#111;}h1{font-size:18px;margin-bottom:4px;}h2{font-size:13px;color:#555;font-weight:normal;margin-bottom:16px;}.header{display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:16px;border-bottom:2px solid #111;padding-bottom:12px;}.stats{display:flex;gap:24px;}.stat{text-align:center;}.stat-val{font-size:16px;font-weight:700;}.stat-lbl{font-size:10px;color:#777;}.cal{display:grid;grid-template-columns:repeat(7,1fr);gap:4px;}.cal-hdr{text-align:center;font-size:10px;font-weight:700;color:#555;padding:4px 0;border-bottom:1px solid #ccc;}.cal-cell{min-height:80px;border:1px solid #ddd;border-radius:4px;padding:6px;display:flex;flex-direction:column;}.cal-cell.empty{border:none;background:transparent;}.day-n{font-size:10px;font-weight:700;color:#333;display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;}.bdg{font-size:8px;padding:1px 4px;border-radius:3px;font-weight:700;}.bdg.tp{background:#c8e6c9;color:#1b5e20;}.bdg.sl{background:#ffcdd2;color:#b71c1c;}.bdg.be{background:#d6e4f0;color:#2c4f75;}.pnl{font-size:14px;font-weight:700;text-align:center;flex:1;display:flex;align-items:center;justify-content:center;}.pair{font-size:9px;font-weight:700;color:#111;text-align:center;margin-top:2px;}.footer{margin-top:16px;font-size:9px;color:#aaa;text-align:right;}.month-note{margin-top:16px;padding:12px 14px;border:1px solid #ddd;border-left:3px solid #B8962E;border-radius:4px;background:#faf9f5;}.month-note-lbl{font-size:10px;font-weight:700;color:#8E7523;text-transform:uppercase;letter-spacing:0.5px;margin-bottom:6px;}.month-note-txt{font-size:12px;color:#222;line-height:1.5;white-space:pre-wrap;}@media print{body{padding:10px;}}</style></head><body>';
   const winPct=m.totalTrades?(m.wins.length/m.totalTrades*100).toFixed(0):0;
-  const result='<div class="topbar"><div><div class="brand-kicker">Buraikan System</div><h1>Buraikan Trading Journal</h1><h2>'+esc(label)+' &mdash; '+meses[curMonth]+' '+curYear+'</h2><div class="brand-sub">Reporte mensual del cazador · calendario operativo y rendimiento</div></div><div class="stats"><div class="stat"><div class="stat-val" style="color:'+(totalPnl>=0?'#0f8f68':'#c23a4b')+'">'+fmt$(totalPnl)+'</div><div class="stat-lbl">P&amp;L mensual</div></div><div class="stat"><div class="stat-val">'+greenCount+'</div><div class="stat-lbl">Días verdes</div></div><div class="stat"><div class="stat-val">'+redCount+'</div><div class="stat-lbl">Días rojos</div></div><div class="stat"><div class="stat-val">'+winPct+'%</div><div class="stat-lbl">Win rate</div></div><div class="stat"><div class="stat-val">'+m.totalTrades+'</div><div class="stat-lbl">Trades</div></div></div></div><div class="print-block"><div class="legend"><span><i class="swatch sw-pos"></i> Día positivo</span><span><i class="swatch sw-neg"></i> Día negativo</span><span><i class="swatch sw-neu"></i> Sin operaciones</span></div><div class="cal">'+cells+'</div></div>'+noteHtml+'<div class="footer">Buraikan Journal &mdash; Exportado el '+new Date().toLocaleDateString('es-PY')+'</div>';
+  const result='<div class="header"><div><h1>Mareblu Trading Journal</h1><h2>'+esc(label)+' &mdash; '+meses[curMonth]+' '+curYear+'</h2></div><div class="stats"><div class="stat"><div class="stat-val" style="color:'+(totalPnl>=0?'#1b5e20':'#b71c1c')+'">'+fmt$(totalPnl)+'</div><div class="stat-lbl">P&amp;L Mensual</div></div><div class="stat"><div class="stat-val">'+greenCount+'</div><div class="stat-lbl">Dias verdes</div></div><div class="stat"><div class="stat-val">'+redCount+'</div><div class="stat-lbl">Dias rojos</div></div><div class="stat"><div class="stat-val">'+winPct+'%</div><div class="stat-lbl">Win Rate</div></div><div class="stat"><div class="stat-val">'+m.totalTrades+'</div><div class="stat-lbl">Trades</div></div></div></div><div class="cal">'+cells+'</div>'+noteHtml+'<div class="footer">Mareblu Journal &mdash; Exportado el '+new Date().toLocaleDateString('es-PY')+'</div>';
   const win=window.open('','_blank');
   win.document.write(html+result+'</body></html>');
   win.document.close();
   setTimeout(function(){win.print();},500);
 }
-
-// ── TICKER / AVISOS ──────────────────────────────────────────
-(function injectTickerCSS(){
-  if(document.getElementById('tickerStyle'))return;
-  const style=document.createElement('style');
-  style.id='tickerStyle';
-  style.textContent=`
-    .ticker-wrap{
-      width:100%;
-      background:rgba(0,0,0,0.25);
-      border-top:1px solid rgba(255,255,255,0.06);
-      border-bottom:1px solid rgba(255,255,255,0.06);
-      overflow:hidden;
-      height:28px;
-      display:flex;
-      align-items:center;
-    }
-    .ticker-content{
-      display:inline-block;
-      white-space:nowrap;
-      font-family:Arial,sans-serif;
-      font-size:14px;
-      color:#fff;
-      animation:ticker-scroll 30s linear infinite;
-      padding-left:100%;
-    }
-    .ticker-content:hover{ animation-play-state:paused; }
-    @keyframes ticker-scroll{
-      0%  { transform:translateX(0); }
-      100%{ transform:translateX(-100%); }
-    }
-    .aviso-item{
-      display:flex;justify-content:space-between;align-items:center;
-      background:rgba(255,255,255,0.05);border:1px solid rgba(255,255,255,0.08);
-      border-radius:6px;padding:8px 12px;font-size:12px;color:var(--text2,#ccc);
-    }
-    .aviso-del{
-      background:transparent;border:none;color:rgba(224,85,85,0.7);
-      cursor:pointer;font-size:14px;padding:0 4px;line-height:1;
-    }
-    .aviso-del:hover{color:#e05555;}
-  `;
-  document.head.appendChild(style);
-})();
-
-const LS_AVISOS='mtj_avisos_v1';
-let avisos=[];
-
-function loadAvisos(){
-  try{const r=localStorage.getItem(LS_AVISOS);avisos=r?JSON.parse(r):[];}
-  catch(e){avisos=[];}
-  if(avisos.length===0){
-    avisos=['Objetivo 1:2  —  Mantener riesgo de $30 y targets de $60'];
-    saveAvisos();
-  }
-}
-
-function saveAvisos(){localStorage.setItem(LS_AVISOS,JSON.stringify(avisos));}
-
-function renderTicker(){
-  const el=document.getElementById('tickerContent');
-  const wrap=document.getElementById('tickerWrap');
-  if(!el||!wrap)return;
-  if(avisos.length===0){wrap.style.display='none';return;}
-  wrap.style.display='flex';
-  const separator='   ·   ';
-  el.textContent=avisos.join(separator)+separator;
-  // Speed based on content length
-  const duration=Math.max(15,avisos.join(separator).length*0.3);
-  el.style.animationDuration=duration+'s';
-}
-
-function openAvisos(){
-  renderAvisosList();
-  document.getElementById('avisosModal').classList.add('open');
-}
-function closeAvisos(){document.getElementById('avisosModal').classList.remove('open');}
-
-function renderAvisosList(){
-  const el=document.getElementById('avisosList');if(!el)return;
-  if(avisos.length===0){el.innerHTML='<div style="color:var(--muted,#666);font-size:11px;text-align:center;padding:12px">No hay avisos. Agregá uno arriba.</div>';return;}
-  el.innerHTML=avisos.map((a,i)=>'<div class="aviso-item"><span>'+esc(a)+'</span><button class="aviso-del" onclick="deleteAviso('+i+')" title="Eliminar">✕</button></div>').join('');
-}
-
-function addAviso(){
-  const input=document.getElementById('newAvisoInput');
-  const val=input?input.value.trim():'';
-  if(!val)return;
-  avisos.push(val);saveAvisos();
-  if(input)input.value='';
-  renderAvisosList();renderTicker();
-}
-
-function deleteAviso(idx){
-  avisos.splice(idx,1);saveAvisos();
-  renderAvisosList();renderTicker();
-}
-
-// Close avisos modal on overlay click
-document.addEventListener('click',function(e){
-  const m=document.getElementById('avisosModal');
-  if(m&&e.target===m)closeAvisos();
-});
 
 document.addEventListener('keydown',function(e){
   if(e.key==='Escape'){closeTradeModal();closeSettings();closeIntel();closeConsolidado();closeAcctModal();closeHeatmap();closeSetupQModal();}
@@ -1236,23 +947,23 @@ loadSetupQ();
   if(bp)bp.classList.toggle('active',calView==='percent');
 })();
 renderAccountBar();renderCalendar();renderSideAcctInfo();renderRiskCard();renderStatusPanel();
-// Inject PDF button
-(function(){
-  var existing=document.getElementById('btnExportPDF');
-  if(!existing){
-    var hdrRight=document.querySelector('.header-right');
-    if(hdrRight){
-      var noteBtn=document.createElement('button');noteBtn.id='btnMonthNote';noteBtn.className='hdr-btn';noteBtn.textContent='Nota Mes';noteBtn.onclick=openMonthNote;noteBtn.title='Escribir un resumen del mes (se incluye en el PDF)';hdrRight.appendChild(noteBtn);
-      var btn=document.createElement('button');btn.id='btnExportPDF';btn.className='hdr-btn';btn.textContent='PDF Mes';btn.onclick=exportCalendarPDF;btn.title='Descargar calendario del mes como PDF';hdrRight.appendChild(btn);
-    }
-  }
-})();
+
 
 window.addEventListener('resize',drawEquityChart);
 
 
 
 // ═══ MAREBLU v5: disciplina, revisión guiada y exportaciones ═══
+const MB_CHECKS=[
+ ['bias','Respeté el sesgo HTF'],
+ ['range','Operé un rango H3/H4 a favor'],
+ ['confirmation','Esperé confirmación para entrar'],
+ ['risk','Respeté el riesgo y el stop planificado'],
+ ['fomo','Evité FOMO y entradas impulsivas'],
+ ['limit','Respeté mi límite diario de trades'],
+ ['plan','Seguí mi plan sin improvisar'],
+ ['management','Gestioné la posición según el plan']
+];
 const MB_ERRORS=['','Entrada anticipada','Contra el sesgo HTF','Sin confirmación','FOMO','Riesgo excesivo','Moví el stop','Cerré antes de tiempo','Sobreoperación','Otro'];
 function mbOptions(list,sel){return list.map(v=>'<option value="'+esc(v)+'"'+(sel===v?' selected':'')+'>'+esc(v||'Sin especificar')+'</option>').join('');}
 function buildDisciplineForm(t,i){
@@ -1291,12 +1002,11 @@ function mbReviewSummary(st){
 function mbOpenMonthlyReview(){
  const t=mbMonthTrades(),st=mbStats(t),review=mbGetReview(),overlay=document.createElement('div');overlay.className='mb-overlay';overlay.id='mbReviewOverlay';
  const text=(id,label,placeholder)=>'<label class="mb-full-label">'+label+'<textarea id="mbReview_'+id+'" class="form-textarea" placeholder="'+placeholder+'">'+esc(review[id]||'')+'</textarea></label>';
- const habitSection=habitsReviewHTML(curYear,curMonth);
- overlay.innerHTML='<div class="mb-dialog"><div class="mb-dialog-head"><div><strong>◈ REVISIÓN MENSUAL GUIADA</strong><p>'+curYear+'-'+String(curMonth+1).padStart(2,'0')+' · Datos de la cuenta activa</p></div><button class="btn-cancel" onclick="document.getElementById(\'mbReviewOverlay\').remove()">✕</button></div><div class="mb-auto"><strong>Resumen generado desde tus trades</strong><pre>'+esc(mbReviewSummary(st))+'</pre></div>'+habitSection+'<div class="mb-review-grid">'+text('didWell','¿Qué hice bien?','Ej: Seguí mi sesgo y esperé el OB...')+text('repeatErrors','¿Qué errores repetí?','El sistema detecta etiquetas arriba; agregá contexto aquí...')+text('bestSetup','¿Qué setup me funcionó mejor?','Contrastá el dato con el tamaño de muestra...')+text('nextRule','¿Qué regla priorizaré el próximo mes?','Ej: No anticiparme a la confirmación')+text('goals','Objetivos concretos para el próximo mes','Ej: Respetar riesgo en todos los trades')+text('reflection','Conclusión personal','Qué aprendí y qué voy a mantener')+'</div><div class="mb-actions"><button class="btn-cancel" onclick="document.getElementById(\'mbReviewOverlay\').remove()">Cerrar</button><button class="btn-save" onclick="mbSaveReview()">Guardar revisión</button></div></div>';
+ overlay.innerHTML='<div class="mb-dialog"><div class="mb-dialog-head"><div><strong>◈ REVISIÓN MENSUAL GUIADA</strong><p>'+curYear+'-'+String(curMonth+1).padStart(2,'0')+' · Datos de la cuenta activa</p></div><button class="btn-cancel" onclick="document.getElementById(\'mbReviewOverlay\').remove()">✕</button></div><div class="mb-auto"><strong>Resumen generado desde tus trades</strong><pre>'+esc(mbReviewSummary(st))+'</pre></div><div class="mb-review-grid">'+text('didWell','¿Qué hice bien?','Ej: Seguí mi sesgo y esperé el OB...')+text('repeatErrors','¿Qué errores repetí?','El sistema detecta etiquetas arriba; agregá contexto aquí...')+text('bestSetup','¿Qué setup me funcionó mejor?','Contrastá el dato con el tamaño de muestra...')+text('nextRule','¿Qué regla priorizaré el próximo mes?','Ej: No anticiparme a la confirmación')+text('goals','Objetivos concretos para el próximo mes','Ej: Respetar riesgo en todos los trades')+text('reflection','Conclusión personal','Qué aprendí y qué voy a mantener')+'</div><div class="mb-actions"><button class="btn-cancel" onclick="document.getElementById(\'mbReviewOverlay\').remove()">Cerrar</button><button class="btn-save" onclick="mbSaveReview()">Guardar revisión</button></div></div>';
  document.body.appendChild(overlay);overlay.addEventListener('click',e=>{if(e.target===overlay)overlay.remove();});
 }
 function mbSaveReview(){const r={};['didWell','repeatErrors','bestSetup','nextRule','goals','reflection'].forEach(k=>r[k]=document.getElementById('mbReview_'+k)?.value||'');try{localStorage.setItem(mbReviewKey(),JSON.stringify(r));document.getElementById('mbReviewOverlay')?.remove();toast('Revisión mensual guardada');}catch(e){alert('No se pudo guardar: '+e.message);}}
-function mbReviewHTML(){const r=mbGetReview(),trades=mbMonthTrades(),st=mbStats(trades);const labels={didWell:'¿Qué hice bien?',repeatErrors:'¿Qué errores repetí?',bestSetup:'¿Qué setup funcionó mejor?',nextRule:'¿Qué regla priorizaré?',goals:'Objetivos para el próximo mes',reflection:'Conclusión personal'};return '<section class="mb-print-review"><h3>Revisión mensual guiada</h3><pre>'+esc(mbReviewSummary(st))+'</pre>'+habitsReviewHTML(curYear,curMonth)+Object.entries(labels).map(([k,label])=>'<p><strong>'+label+'</strong><br>'+esc(r[k]||'Sin completar').replace(/\n/g,'<br>')+'</p>').join('')+'<h3>Disciplina por regla</h3><table><tr><th>Regla</th><th>Sí</th><th>No</th></tr>'+st.rules.map(x=>'<tr><td>'+esc(x.label)+'</td><td>'+x.yes+'</td><td>'+x.no+'</td></tr>').join('')+'</table><p><small>Casillas sin evaluar excluidas del promedio. Datos insuficientes se indican como N/D.</small></p></section>';}
+function mbReviewHTML(){const r=mbGetReview(),trades=mbMonthTrades(),st=mbStats(trades);const labels={didWell:'¿Qué hice bien?',repeatErrors:'¿Qué errores repetí?',bestSetup:'¿Qué setup funcionó mejor?',nextRule:'¿Qué regla priorizaré?',goals:'Objetivos para el próximo mes',reflection:'Conclusión personal'};return '<section class="mb-print-review"><h3>Revisión mensual guiada</h3><pre>'+esc(mbReviewSummary(st))+'</pre>'+Object.entries(labels).map(([k,label])=>'<p><strong>'+label+'</strong><br>'+esc(r[k]||'Sin completar').replace(/\n/g,'<br>')+'</p>').join('')+'<h3>Disciplina por regla</h3><table><tr><th>Regla</th><th>Sí</th><th>No</th></tr>'+st.rules.map(x=>'<tr><td>'+esc(x.label)+'</td><td>'+x.yes+'</td><td>'+x.no+'</td></tr>').join('')+'</table><p><small>Casillas sin evaluar excluidas del promedio. Datos insuficientes se indican como N/D.</small></p></section>';}
 function mbPdfStatsHTML(){const s=mbStats(mbMonthTrades());return '<div class="mb-print-stats">'+[['Profit Factor',mbFmtPF(s.pf)],['Expectancy',fmt$(s.expectancy)],['Max Drawdown',fmt$(s.maxDD)],['Win Rate',s.winRate.toFixed(1)+'%'],['Disciplina',s.discipline===null?'N/D':s.discipline.toFixed(0)+'%'],['Media ganadora',fmt$(s.avgWin)],['Media perdedora',fmt$(s.avgLoss)],['R:R realizado',s.rr.length?(s.rr.reduce((a,b)=>a+b,0)/s.rr.length).toFixed(2)+'R':'N/D']].map(([k,v])=>'<div><strong>'+esc(v)+'</strong><small>'+esc(k)+'</small></div>').join('')+'</div>';
 }
 // Printing is still done by the browser using Save as PDF, preserving the existing UX.
@@ -1308,7 +1018,7 @@ exportCalendarPDF=function(){
  return mbOriginalExportCalendarPDF();
  }finally{window.open=oldOpen;}
 };
-function mbMakeCsv(trades){const rows=[['Fecha','Trade','Par','Sesión','Setup','HTF','Rango','Entrada','Resultado USD','Riesgo USD','R planificado','R realizado','Disciplina pct','Checks evaluados','Error','Lección','Notas']];trades.forEach(t=>{const score=mbScore(t),rr=Number(t.riskAmount)>0?(t.result/Number(t.riskAmount)).toFixed(2):'';rows.push([t.date,t.tradeNumber,t.pair,t.session,t.setupType,t.htfDirection,t.rangeTF,t.entryModel,t.result,t.riskAmount,t.plannedRR,rr,score.score===null?'':score.score.toFixed(0),score.answered,t.errorTag,t.lesson,t.notas]);});return '\uFEFF'+rows.map(row=>row.map(v=>'"'+String(v??'').replace(/"/g,'""')+'"').join(',')).join('\r\n');}
+function mbMakeCsv(trades){const rows=[['Fecha','Trade','Par','Sesión','Hora entrada PY','Hora salida PY','Salida día siguiente','Duración min','Setup','HTF','Rango','Entrada','Resultado USD','Riesgo USD','R planificado','R realizado','Disciplina pct','Checks evaluados','Error','Lección','Notas']];trades.forEach(t=>{const score=mbScore(t),rr=Number(t.riskAmount)>0?(t.result/Number(t.riskAmount)).toFixed(2):'';rows.push([t.date,t.tradeNumber,t.pair,t.session,validTradeTime(t.entryTime),validTradeTime(t.exitTime),t.exitTime?(t.exitNextDay?'Sí':'No'):'',tradeDuration(t)??'',t.setupType,t.htfDirection,t.rangeTF,t.entryModel,t.result,t.riskAmount,t.plannedRR,rr,score.score===null?'':score.score.toFixed(0),score.answered,t.errorTag,t.lesson,t.notas]);});return '\uFEFF'+rows.map(row=>row.map(v=>'"'+String(v??'').replace(/"/g,'""')+'"').join(',')).join('\r\n');}
 function mbDownload(blob,name){const a=document.createElement('a'),url=URL.createObjectURL(blob);a.href=url;a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),15000);}
 // Native ZIP writer (store method, CRC32). No external libraries or servers.
 function mbCrc(bytes){let crc=0xffffffff;for(const b of bytes){crc^=b;for(let i=0;i<8;i++)crc=(crc>>>1)^((crc&1)?0xedb88320:0);}return(crc^0xffffffff)>>>0;}
@@ -1316,13 +1026,12 @@ function mbU16(n){return[n&255,(n>>>8)&255];}function mbU32(n){return[n&255,(n>>
 function mbZip(files){const enc=new TextEncoder(),locals=[],centrals=[];let offset=0;for(const f of files){const name=enc.encode(f.name),bytes=typeof f.data==='string'?enc.encode(f.data):f.data,crc=mbCrc(bytes),size=bytes.length;const local=new Uint8Array([...mbU32(0x04034b50),...mbU16(20),...mbU16(0x0800),...mbU16(0),...mbU16(0),...mbU16(0),...mbU32(crc),...mbU32(size),...mbU32(size),...mbU16(name.length),...mbU16(0),...name]);locals.push(local,bytes);centrals.push(new Uint8Array([...mbU32(0x02014b50),...mbU16(20),...mbU16(20),...mbU16(0x0800),...mbU16(0),...mbU16(0),...mbU16(0),...mbU32(crc),...mbU32(size),...mbU32(size),...mbU16(name.length),...mbU16(0),...mbU16(0),...mbU16(0),...mbU16(0),...mbU32(0),...mbU32(offset),...name]));offset+=local.length+size;}
  const centralSize=centrals.reduce((a,b)=>a+b.length,0);const end=new Uint8Array([...mbU32(0x06054b50),...mbU16(0),...mbU16(0),...mbU16(files.length),...mbU16(files.length),...mbU32(centralSize),...mbU32(offset),...mbU16(0)]);return new Blob([...locals,...centrals,end],{type:'application/zip'});}
 function mbSafeFile(s){return String(s||'trade').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-zA-Z0-9_-]/g,'_').slice(0,65);}
-function mbHtmlTrade(t){const checks=MB_CHECKS.map(([k,label])=>'<li>'+esc(label)+': '+(t.discipline?.[k]==='yes'?'Sí':t.discipline?.[k]==='no'?'No':'Sin evaluar')+'</li>').join('');return '<!DOCTYPE html><html lang="es"><meta charset="utf-8"><title>'+t.date+' Trade '+t.tradeNumber+'</title><style>body{font-family:Arial,sans-serif;margin:32px;max-width:900px}h1{border-bottom:2px solid #111;padding-bottom:12px}p,li{line-height:1.5}.cap{margin:22px 0;page-break-inside:avoid}img{max-width:100%;max-height:650px}pre{white-space:pre-wrap}button{padding:10px}@media print{button{display:none}}</style><button onclick="print()">Guardar como PDF / Imprimir</button><h1>'+esc(t.date)+' — Trade '+t.tradeNumber+'</h1><p><b>Par:</b> '+esc(t.pair)+' | <b>Sesión:</b> '+esc(t.session)+' | <b>Resultado:</b> '+fmt$(t.result)+' | <b>Setup:</b> '+esc(t.setupType)+'</p><p><b>HTF:</b> '+esc(t.htfDirection)+' | <b>Rango:</b> '+esc(t.rangeTF)+' | <b>Entrada:</b> '+esc(t.entryModel)+' | <b>R:R planificado:</b> '+esc(t.plannedRR)+'</p><p><b>Detalle:</b> '+esc(t.setup)+'</p><h2>Notas</h2><pre>'+esc(t.notas)+'</pre><h2>Disciplina — '+mbScoreLabel(t)+'</h2><ul>'+checks+'</ul><p><b>Error:</b> '+esc(t.errorTag)+'</p><p><b>Lección:</b> '+esc(t.lesson)+'</p>'+IMG_LABELS.map((label,i)=>'<section class="cap"><h2>'+esc(label)+'</h2><p>'+esc((t.imageNotas||[])[i])+'</p>'+((t.images||[])[i]?'<img src="'+t.images[i]+'">':'<p>Sin captura</p>')+'</section>').join('')+'</html>';}
+function mbHtmlTrade(t){const checks=MB_CHECKS.map(([k,label])=>'<li>'+esc(label)+': '+(t.discipline?.[k]==='yes'?'Sí':t.discipline?.[k]==='no'?'No':'Sin evaluar')+'</li>').join('');return '<!DOCTYPE html><html lang="es"><meta charset="utf-8"><title>'+t.date+' Trade '+t.tradeNumber+'</title><style>body{font-family:Arial,sans-serif;margin:32px;max-width:900px}h1{border-bottom:2px solid #111;padding-bottom:12px}p,li{line-height:1.5}.cap{margin:22px 0;page-break-inside:avoid}img{max-width:100%;max-height:650px}pre{white-space:pre-wrap}button{padding:10px}@media print{button{display:none}}</style><button onclick="print()">Guardar como PDF / Imprimir</button><h1>'+esc(t.date)+' — Trade '+t.tradeNumber+'</h1><p><b>Par:</b> '+esc(t.pair)+' | <b>Sesión:</b> '+esc(t.session)+' | <b>Resultado:</b> '+fmt$(t.result)+' | <b>Setup:</b> '+esc(t.setupType)+'</p><p><b>HTF:</b> '+esc(t.htfDirection)+' | <b>Rango:</b> '+esc(t.rangeTF)+' | <b>Entrada:</b> '+esc(t.entryModel)+' | <b>R:R planificado:</b> '+esc(t.plannedRR)+'</p><p><b>Horario Paraguay:</b> '+esc(t.entryTime||'Sin registrar')+' — '+esc(t.exitTime||'Sin registrar')+(t.exitNextDay?' (+1 día)':'')+' | Duración: '+durationLabel(tradeDuration(t))+'</p><p><b>Detalle:</b> '+esc(t.setup)+'</p><h2>Notas</h2><pre>'+esc(t.notas)+'</pre><h2>Disciplina — '+mbScoreLabel(t)+'</h2><ul>'+checks+'</ul><p><b>Error:</b> '+esc(t.errorTag)+'</p><p><b>Lección:</b> '+esc(t.lesson)+'</p>'+IMG_LABELS.map((label,i)=>'<section class="cap"><h2>'+esc(label)+'</h2><p>'+esc((t.imageNotas||[])[i])+'</p>'+((t.images||[])[i]?'<img src="'+t.images[i]+'">':'<p>Sin captura</p>')+'</section>').join('')+'</html>';}
 function mbChooseExport(){const el=document.createElement('div');el.id='mbExportOverlay';el.className='mb-overlay';const start=curYear+'-'+String(curMonth+1).padStart(2,'0')+'-01',end=curYear+'-'+String(curMonth+1).padStart(2,'0')+'-'+String(new Date(curYear,curMonth+1,0).getDate()).padStart(2,'0');el.innerHTML='<div class="mb-dialog mb-export-dialog"><div class="mb-dialog-head"><strong>⬇ EXPORTAR JOURNAL CON CAPTURAS</strong><button class="btn-cancel" onclick="document.getElementById(\'mbExportOverlay\').remove()">✕</button></div><p class="mb-hint">Elegí fechas. Incluye solo operaciones de esta cuenta dentro del período. ZIP descargado directamente en tu equipo.</p><div class="mb-grid"><label>Desde<input class="form-input" type="date" id="mbExportFrom" value="'+start+'"></label><label>Hasta<input class="form-input" type="date" id="mbExportTo" value="'+end+'"></label></div><p class="mb-hint">Cada trade incluye capturas originales, notas, análisis HTML listo para imprimir a PDF y datos en JSON. También se incluye CSV general. No se necesita conexión a un servidor.</p><div class="mb-actions"><button class="btn-cancel" onclick="document.getElementById(\'mbExportOverlay\').remove()">Cancelar</button><button class="btn-save" onclick="mbExportZip()">Descargar ZIP</button></div></div>';document.body.appendChild(el);el.addEventListener('click',e=>{if(e.target===el)el.remove();});}
 async function mbExportZip(){const from=document.getElementById('mbExportFrom').value,to=document.getElementById('mbExportTo').value;if(!from||!to||from>to){alert('Seleccioná un intervalo de fechas válido.');return;}const trades=Object.entries(data).filter(([k])=>k>=from&&k<=to).sort((a,b)=>a[0].localeCompare(b[0])).flatMap(([date,entry])=>getDayActiveTrades(migrateEntry(entry)).map((t,i)=>({...t,date,tradeNumber:i+1,result:Number(t.result)||0})));if(!trades.length){alert('No hay operaciones en esas fechas.');return;}
  const files=[{name:'00_Estadisticas_Trades.csv',data:mbMakeCsv(trades)},{name:'00_Resumen.json',data:JSON.stringify({account:activeAccountId,from,to,stats:mbStats(trades),generatedAt:new Date().toISOString()},null,2)}];
  for(const t of trades){const folder=t.date+'/Trade_'+String(t.tradeNumber).padStart(2,'0')+'/';files.push({name:folder+'Analisis_Trade.html',data:mbHtmlTrade(t)},{name:folder+'Datos_Trade.json',data:JSON.stringify(t,null,2)});(t.images||[]).forEach((uri,i)=>{if(!uri||!uri.startsWith('data:'))return;try{const match=uri.match(/^data:([^;,]+)(?:;[^,]*)?;base64,(.*)$/s);if(!match)return;const ext=match[1].includes('png')?'png':match[1].includes('webp')?'webp':match[1].includes('jpeg')?'jpg':'bin';const b=atob(match[2]);const bytes=Uint8Array.from(b,c=>c.charCodeAt(0));files.push({name:folder+String(i+1).padStart(2,'0')+'_'+mbSafeFile(IMG_LABELS[i]||'Imagen')+'.'+ext,data:bytes});}catch(e){console.warn('Imagen omitida',e);}});}
- try{mbDownload(mbZip(files),'Buraikan_'+mbSafeFile(activeAccountId)+'_'+from+'_a_'+to+'.zip');document.getElementById('mbExportOverlay')?.remove();toast('Journal ZIP exportado: '+trades.length+' trades');}catch(e){alert('No se pudo crear el ZIP. Revisá espacio y tamaño de capturas. '+e.message);}}
-(function mbAddButtons(){const header=document.querySelector('.header-right');if(!header)return;const create=(id,txt,action,title)=>{if(document.getElementById(id))return;const btn=document.createElement('button');btn.id=id;btn.className='hdr-btn';btn.textContent=txt;btn.title=title;btn.onclick=action;header.appendChild(btn);};create('mbReviewBtn','✓ Revisión Mes',mbOpenMonthlyReview,'Revisión guiada usando los datos del mes');create('mbExportBtn','⬇ Journal ZIP',mbChooseExport,'Exportar capturas, notas y estadísticas por fecha');})();
+ try{mbDownload(mbZip(files),'Mareblu_'+mbSafeFile(activeAccountId)+'_'+from+'_a_'+to+'.zip');document.getElementById('mbExportOverlay')?.remove();toast('Journal ZIP exportado: '+trades.length+' trades');}catch(e){alert('No se pudo crear el ZIP. Revisá espacio y tamaño de capturas. '+e.message);}}
 
 function mbAxisRows(trades,prop){const groups={};trades.forEach(t=>{const k=t[prop]||'Sin registrar';if(!groups[k])groups[k]={name:k,n:0,w:0,pnl:0,discipline:[]};const g=groups[k];g.n++;g.w+=(t.result>0?1:0);g.pnl+=t.result;const s=mbScore(t);if(s.score!==null)g.discipline.push(s.score);});return Object.values(groups).sort((a,b)=>b.n-a.n);}
 function mbOpenAnalytics(){
@@ -1331,6 +1040,24 @@ function mbOpenAnalytics(){
  const months=Array.from({length:6},(_,i)=>{const d=new Date(curYear,curMonth-i,1);return {date:d,stats:mbStats(mbMonthTrades(d.getFullYear(),d.getMonth()))};}).reverse();
  const comparison='<h3>Comparación de los últimos 6 meses</h3><div class="mb-table-wrap"><table class="mb-data-table"><thead><tr><th>Mes</th><th>Trades</th><th>P&L</th><th>WR</th><th>PF</th><th>Disciplina</th></tr></thead><tbody>'+months.map(x=>'<tr><td>'+x.date.toLocaleDateString('es-PY',{month:'short',year:'numeric'})+'</td><td>'+x.stats.count+'</td><td>'+fmt$(x.stats.pnl)+'</td><td>'+x.stats.winRate.toFixed(0)+'%</td><td>'+mbFmtPF(x.stats.pf)+'</td><td>'+(x.stats.discipline===null?'N/D':x.stats.discipline.toFixed(0)+'%')+'</td></tr>').join('')+'</tbody></table></div>';
  el.innerHTML='<div class="mb-dialog"><div class="mb-dialog-head"><div><strong>◈ INTELIGENCIA FRACTAL Y DISCIPLINA</strong><p>'+curYear+'-'+String(curMonth+1).padStart(2,'0')+' · '+st.count+' operaciones registradas</p></div><button class="btn-cancel" onclick="this.parentNode.parentNode.parentNode.remove()">✕</button></div><div class="mb-auto"><strong>Calidad de ejecución ≠ rentabilidad</strong><pre>Disciplina: '+(st.discipline===null?'N/D':st.discipline.toFixed(0)+'%')+' ('+st.rated+' trades evaluados) | P&L: '+fmt$(st.pnl)+' | Profit Factor: '+mbFmtPF(st.pf)+'</pre></div>'+comparison+'<div class="mb-table-wrap">'+table('Dirección HTF','htfDirection')+table('Rango H3/H4','rangeTF')+table('Modelo de entrada','entryModel')+table('Setup','setupType')+table('Sesión','session')+'</div><p class="mb-hint">Estas agrupaciones muestran resultados descriptivos, no demuestran una ventaja estadística con pocas operaciones. Los trades antiguos sin clasificación aparecen como “Sin registrar”.</p></div>';document.body.appendChild(el);el.addEventListener('click',e=>{if(e.target===el)el.remove();});}
-(function(){const hdr=document.querySelector('.header-right');if(hdr&&!document.getElementById('mbAnalyticsBtn')){const b=document.createElement('button');b.id='mbAnalyticsBtn';b.className='hdr-btn';b.textContent='◈ Fractal';b.title='Estadísticas por contexto, entrada, disciplina y comparación mensual';b.onclick=mbOpenAnalytics;hdr.appendChild(b);}})();
 
+// HORARIOS — hora local de Paraguay, sin imputación de registros históricos.
+function validTradeTime(v){return typeof v==='string' && /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(v)?v:'';}
+function tradeMinutes(v){return validTradeTime(v)?Number(v.slice(0,2))*60+Number(v.slice(3)):null;}
+function tradeDuration(t){const a=tradeMinutes(t.entryTime),b=tradeMinutes(t.exitTime);if(a===null||b===null)return null;const d=b-a+(t.exitNextDay?1440:0);return d>=0?d:null;}
+function durationLabel(n){return n===null?'N/D':Math.floor(n/60)+'h '+n%60+'m';}
+function tradeTimeFields(t,i){return '<div class="form-row"><div class="form-group"><label class="form-label" for="fEntryTime_'+i+'">Hora de entrada · PY</label><input type="time" class="form-input trade-time" id="fEntryTime_'+i+'" value="'+validTradeTime(t.entryTime)+'" oninput="syncTradeTimes('+i+')"></div><div class="form-group"><label class="form-label" for="fExitTime_'+i+'">Hora de salida · PY</label><input type="time" class="form-input trade-time" id="fExitTime_'+i+'" value="'+validTradeTime(t.exitTime)+'" oninput="syncTradeTimes('+i+')"></div></div><div class="trade-time-meta"><label><input type="checkbox" id="fExitNext_'+i+'" '+(t.exitNextDay?'checked':'')+' onchange="syncTradeTimes('+i+')"> Salida al día siguiente</label><span id="fDuration_'+i+'">Duración: '+durationLabel(tradeDuration(t))+'</span></div>';}
+function syncTradeTimes(i){const t=currentDayTrades[i],a=document.getElementById('fEntryTime_'+i),b=document.getElementById('fExitTime_'+i),n=document.getElementById('fExitNext_'+i);if(!t||!a||!b||!n)return;t.entryTime=validTradeTime(a.value);t.exitTime=validTradeTime(b.value);t.exitNextDay=n.checked;const el=document.getElementById('fDuration_'+i);if(el)el.textContent='Duración: '+durationLabel(tradeDuration(t));}
+function hourRows(trades,step){const groups=new Map();for(const t of trades){const m=tradeMinutes(t.entryTime);if(m===null)continue;const k=Math.floor(m/step)*step;if(!groups.has(k))groups.set(k,[]);groups.get(k).push(t);}return [...groups.entries()].sort((a,b)=>a[0]-b[0]).map(([start,ts])=>{const s=mbStats(ts),dur=ts.map(tradeDuration).filter(v=>v!==null);return {start,...s,be:ts.filter(t=>t.result===0).length,avgR:s.rr.length?s.rr.reduce((a,b)=>a+b,0)/s.rr.length:null,duration:dur.length?Math.round(dur.reduce((a,b)=>a+b,0)/dur.length):null};});}
+function hourLabel(m){return String(Math.floor(m/60)).padStart(2,'0')+':'+String(m%60).padStart(2,'0');}
+function hourTrades(){return viewMode==='global'?accounts.flatMap(a=>Object.entries(loadAccountData(a.id)).flatMap(([date,e])=>getDayActiveTrades(migrateEntry(e)).map(t=>({...t,_dayKey:date,result:Number(t.result),session:normalizeSessionValue(t.session)})))):getAllIndividualTrades();}
+function tradeHourPanel(id){const ts=hourTrades();const select=(key,label,values)=>'<label>'+label+'<select class="form-select" id="'+id+'Hour'+key+'" onchange="refreshTradeHours(\''+id+'\')"><option value="">Todos</option>'+[...new Set(values.filter(Boolean))].sort().map(v=>'<option value="'+esc(v)+'">'+esc(v)+'</option>').join('')+'</select></label>';return '<div class="i-section-title">Rendimiento por hora de entrada · Paraguay</div><div class="hour-filters">'+select('Pair','Par',ts.map(t=>t.pair))+select('Session','Sesión',ts.map(t=>t.session))+select('Model','Modelo',ts.map(t=>t.entryModel||t.setupType))+ '<label>Intervalo<select class="form-select" id="'+id+'HourStep" onchange="refreshTradeHours(\''+id+'\')"><option value="60">60 minutos</option><option value="30">30 minutos</option></select></label><label>Período<select class="form-select" id="'+id+'HourPeriod" onchange="refreshTradeHours(\''+id+'\')"><option value="all">Histórico</option><option value="month">Mes seleccionado</option></select></label></div><div id="'+id+'HourResults">'+tradeHourResults(ts,60)+'</div>';}
+function refreshTradeHours(id){const val=k=>document.getElementById(id+'Hour'+k).value;const p=val('Pair'),s=val('Session'),m=val('Model'),period=val('Period'),prefix=curYear+'-'+String(curMonth+1).padStart(2,'0')+'-';const ts=hourTrades().filter(t=>(!p||t.pair===p)&&(!s||t.session===s)&&(!m||(t.entryModel||t.setupType)===m)&&(period!=='month'||t._dayKey.startsWith(prefix)));document.getElementById(id+'HourResults').innerHTML=tradeHourResults(ts,Number(val('Step')));}
+function tradeHourResults(ts,step){const rows=hourRows(ts,step),known=rows.reduce((a,r)=>a+r.count,0);const hint='<p class="mb-hint">'+known+' de '+ts.length+' trades con hora registrada · '+(ts.length-known)+' sin hora (excluidos). WR incluye BE en el denominador. Expectancy R usa solo trades con riesgo registrado. Muestras pequeñas no prueban una ventaja.</p>';if(!rows.length)return hint+'<div class="i-empty">Registrá la hora de entrada para ver estadísticas.</div>';return hint+'<div class="mb-table-wrap"><table class="i-table hour-table"><thead><tr><th>Hora PY</th><th>Trades</th><th>WR</th><th>BE ($0)</th><th>P&L</th><th>PF</th><th>Exp. $</th><th>Exp. R (n)</th><th>Duración media</th></tr></thead><tbody>'+rows.map(r=>'<tr><td>'+hourLabel(r.start)+'–'+hourLabel(r.start+step)+'</td><td>'+r.count+'</td><td>'+r.winRate.toFixed(1)+'%</td><td>'+r.be+'</td><td style="color:'+(r.pnl>=0?'var(--win)':'var(--loss)')+'">'+fmt$(r.pnl)+'</td><td>'+mbFmtPF(r.pf)+'</td><td>'+fmt$(r.expectancy)+'</td><td>'+(r.avgR===null?'N/D':r.avgR.toFixed(2)+'R ('+r.rr.length+')')+'</td><td>'+durationLabel(r.duration)+'</td></tr>').join('')+'</tbody></table></div>';}
 
+// Navegación centralizada; no modifica los datos almacenados.
+function cleanExportCSV(){const trades=mbMonthTrades();if(!trades.length){toast('No hay operaciones en el mes');return;}mbDownload(new Blob(['\uFEFF',mbMakeCsv(trades)],{type:'text/csv;charset=utf-8'}),'Buraikan_'+curYear+'-'+String(curMonth+1).padStart(2,'0')+'.csv');}
+const cleanMenus=[...document.querySelectorAll('.clean-menu')];
+cleanMenus.forEach(menu=>{menu.addEventListener('toggle',()=>{if(menu.open)cleanMenus.forEach(other=>{if(other!==menu)other.open=false;});});menu.addEventListener('click',e=>{if(e.target.closest('button'))menu.open=false;});});
+document.addEventListener('click',e=>{if(!e.target.closest('.clean-menu'))cleanMenus.forEach(m=>m.open=false);});
+document.addEventListener('keydown',e=>{if(e.key==='Escape')cleanMenus.forEach(m=>m.open=false);});
