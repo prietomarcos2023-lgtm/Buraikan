@@ -38,6 +38,7 @@
     <nav class="clean-nav" aria-label="Menú principal">
       <button class="hdr-btn intel" onclick="openIntel()">Inteligencia</button>
       <details class="clean-menu"><summary class="hdr-btn">Revisión</summary><div class="clean-dropdown"><button onclick="mbOpenMonthlyReview()">Revisión mensual</button><button onclick="openMonthNote()">Notas del mes</button></div></details>
+      <button class="hdr-btn" onclick="shadowOpen()">Evolución</button>
       <details class="clean-menu"><summary class="hdr-btn">Exportaciones</summary><div class="clean-dropdown"><button onclick="exportCalendarPDF()">PDF mensual</button><button onclick="mbChooseExport()">Journal ZIP + CSV</button><button onclick="cleanExportCSV()">CSV mensual</button></div></details>
       <details class="clean-menu"><summary class="hdr-btn">Configuración</summary><div class="clean-dropdown"><button onclick="openSettings()">Capital</button><button onclick="openAcctModal(null)">Nueva cuenta</button><button onclick="exportBackup()">Crear backup</button><button onclick="importBackup()">Restaurar backup</button><button id="mbInstallBtn">Instalar aplicación</button></div></details>
     </nav>
@@ -349,6 +350,7 @@
   </div>
 </div>
 
+<div class="intel-panel" id="shadowPanel" role="dialog" aria-modal="true" aria-labelledby="shadowTitle"><div class="intel-box shadow-box"><div class="intel-header"><div><div class="intel-title" id="shadowTitle">Evolución · Shadow System 2.0</div><div class="intel-sub">Disciplina · Consistencia · Flujo de caja real</div></div><button class="intel-close" onclick="shadowClose()" aria-label="Cerrar">✕</button></div><div class="intel-tabs" id="shadowTabs"></div><div id="shadowContent"></div></div></div>
 <!-- TOAST -->
 <div class="toast" id="toast"></div>
 
