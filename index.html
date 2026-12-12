@@ -3,16 +3,16 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<meta name="description" content="Buraikan — Shadow Trader System | Trading y disciplina">
+<meta name="description" content="Mareblu Trading Journal — Sistema de rendimiento personal">
 <meta name="theme-color" content="#0B0E13">
-<title>Buraikan | Shadow Trader System</title>
+<title>Mareblu Trading Journal</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="favicon.ico" sizes="any">
 <link rel="icon" type="image/png" sizes="32x32" href="icon-32.png">
 <link rel="apple-touch-icon" href="icon-180.png">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta name="apple-mobile-web-app-title" content="Buraikan">
+<meta name="apple-mobile-web-app-title" content="Mareblu">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Syne:wght@400;500;600;700;800&family=JetBrains+Mono:wght@300;400;500;600;700&display=swap" rel="stylesheet">
@@ -24,10 +24,10 @@
 <!-- HEADER -->
 <div class="header">
   <div class="header-left">
-    <div class="header-logo">M</div>
+    <div class="header-logo">B</div>
     <div class="header-brand">
-      <div class="header-title">BURIKAN <span class="brand-system">// SYSTEM</span></div>
-      <div class="header-sub">SHADOW TRADER · Centro de mando</div>
+      <div class="header-title">BURAIKAN</div>
+      <div class="header-sub">Trading Performance System</div>
     </div>
   </div>
   <div class="header-right">
@@ -35,12 +35,12 @@
       <div class="live-dot"></div>
       <span id="headerCapital">$0.00</span>
     </div>
-    <button class="hdr-btn intel" onclick="openIntel()">◈ Inteligencia</button>
-    <button class="hdr-btn heatmap-btn" onclick="openHeatmap()">🔥 Mapa de calor</button>
-    <button class="hdr-btn" onclick="openSettings()">⚙ Capital</button>
-    <button class="hdr-btn export-btn" onclick="exportBackup()" title="Exportar todos los datos como JSON">⬇ Backup</button>
-    <button class="hdr-btn export-btn" onclick="importBackup()" title="Restaurar datos desde JSON">⬆ Restaurar</button>
-    <button class="hdr-btn" onclick="openAvisos()" id="btnAvisos" title="Gestionar avisos del ticker">📢 Avisos</button>
+    <nav class="clean-nav" aria-label="Menú principal">
+      <button class="hdr-btn intel" onclick="openIntel()">Inteligencia</button>
+      <details class="clean-menu"><summary class="hdr-btn">Revisión</summary><div class="clean-dropdown"><button onclick="mbOpenMonthlyReview()">Revisión mensual</button><button onclick="openMonthNote()">Notas del mes</button></div></details>
+      <details class="clean-menu"><summary class="hdr-btn">Exportaciones</summary><div class="clean-dropdown"><button onclick="exportCalendarPDF()">PDF mensual</button><button onclick="mbChooseExport()">Journal ZIP + CSV</button><button onclick="cleanExportCSV()">CSV mensual</button></div></details>
+      <details class="clean-menu"><summary class="hdr-btn">Configuración</summary><div class="clean-dropdown"><button onclick="openSettings()">Capital</button><button onclick="openAcctModal(null)">Nueva cuenta</button><button onclick="exportBackup()">Crear backup</button><button onclick="importBackup()">Restaurar backup</button><button id="mbInstallBtn">Instalar aplicación</button></div></details>
+    </nav>
   </div>
 </div>
 
@@ -66,9 +66,7 @@
   <div class="s-section">
     <div class="s-label">Rendimiento</div>
     <div style="display:flex;flex-direction:column;gap:4px">
-      <div class="stat-row"><span class="stat-row-label">P&L Total</span><span class="stat-row-val val-win" id="sPnl">$0.00</span></div>
-      <div class="stat-row"><span class="stat-row-label">% Diario</span><span class="stat-row-val" id="sDiario">0.00%</span></div>
-      <div class="stat-row"><span class="stat-row-label">% Semanal</span><span class="stat-row-val" id="sSemanal">0.00%</span></div>
+      <div class="stat-row"><span class="stat-row-label">P&L mensual</span><span class="stat-row-val val-win" id="sPnl">$0.00</span></div>
       <div class="stat-row"><span class="stat-row-label">% Mensual</span><span class="stat-row-val" id="sMensual">0.00%</span></div>
     </div>
   </div>
@@ -94,30 +92,6 @@
         <span style="font-size:9px;color:var(--loss)">✗ <span id="sLosses">0</span></span>
       </div>
     </div>
-  </div>
-  <div class="s-section">
-    <div class="s-label">Racha actual</div>
-    <div class="streak-box" id="streakBox">
-      <div class="streak-icon" id="streakIcon">—</div>
-      <div>
-        <div class="streak-val" id="streakVal">0</div>
-        <div class="streak-lbl" id="streakLbl">Sin operaciones</div>
-      </div>
-    </div>
-  </div>
-  <div class="s-section">
-    <div class="s-label">Extremos del mes</div>
-    <div style="display:flex;flex-direction:column;gap:4px">
-      <div class="stat-row"><span class="stat-row-label">🏆 Mejor día</span><span class="stat-row-val val-win" id="sBest">—</span></div>
-      <div class="stat-row"><span class="stat-row-label">💀 Peor día</span><span class="stat-row-val val-loss" id="sWorst">—</span></div>
-      <div class="stat-row"><span class="stat-row-label">📅 Días verdes</span><span class="stat-row-val val-win" id="sGreenDays">0</span></div>
-      <div class="stat-row"><span class="stat-row-label">📅 Días rojos</span><span class="stat-row-val val-loss" id="sRedDays">0</span></div>
-    </div>
-  </div>
-  <div class="s-section">
-    <div class="s-label">Consistencia semanal</div>
-    <div class="consistency-row" id="consistencyDots"></div>
-    <div style="margin-top:5px;font-size:8px;color:var(--muted);letter-spacing:0.3px">Verde = ganador · Rojo = pérdida · Gris = sin operar</div>
   </div>
   <div class="s-section">
     <div class="chart-wrap">
@@ -148,39 +122,6 @@
       <button class="nav-btn" onclick="changeMonth(1)">›</button>
     </div>
   </div>
-  <!-- SHADOW TRADER · HUD de progreso basado en hábitos reales -->
-  <section class="hunter-hud" id="hunterHud" aria-label="Sistema de niveles y experiencia">
-    <div class="hunter-hud-loading">◈ Inicializando Buraikan System...</div>
-  </section>
-  <!-- TICKER BAR -->
-  <div class="ticker-wrap" id="tickerWrap">
-    <div class="ticker-content" id="tickerContent"></div>
-  </div>
-
-  <!-- AVISOS MODAL -->
-  <div class="modal-overlay" id="avisosModal">
-    <div class="modal" style="max-width:480px">
-      <div class="modal-header">
-        <div class="modal-date">📢 Avisos del ticker</div>
-        <button class="modal-close" onclick="closeAvisos()">✕</button>
-      </div>
-      <div style="padding:12px 0">
-        <div class="form-group" style="margin-bottom:12px">
-          <label class="form-label">Agregar nuevo aviso</label>
-          <div style="display:flex;gap:8px">
-            <input type="text" class="form-input" id="newAvisoInput" placeholder="Ej: Objetivo 1:2 — riesgo $30 target $60" style="flex:1">
-            <button class="btn-save" onclick="addAviso()" style="white-space:nowrap;padding:8px 16px">Agregar</button>
-          </div>
-        </div>
-        <div class="s-label" style="margin-bottom:8px">Avisos activos</div>
-        <div id="avisosList" style="display:flex;flex-direction:column;gap:6px;max-height:280px;overflow-y:auto"></div>
-      </div>
-      <div class="modal-actions">
-        <button class="btn-cancel" onclick="closeAvisos()">Cerrar</button>
-      </div>
-    </div>
-  </div>
-
   <!-- CALIDAD DE SETUP — MODAL DE EDICIÓN -->
   <div class="modal-overlay" id="setupQModal">
     <div class="modal" style="max-width:480px">
@@ -270,9 +211,39 @@
       <button class="intel-tab" onclick="switchIntelTab('sesiones')">Por Sesión</button>
       <button class="intel-tab" onclick="switchIntelTab('dias')">Por Día</button>
       <button class="intel-tab" onclick="switchIntelTab('setups')">Por Setup</button>
+      <button class="intel-tab" onclick="switchIntelTab('horas')">Por Hora</button>
       <button class="intel-tab" onclick="switchIntelTab('insights')">Insights</button>
+      <button class="intel-tab" onclick="switchIntelTab('contexto')">Contexto</button>
     </div>
+    <div class="clean-intel-tools"><button class="hdr-btn" onclick="closeIntel();openHeatmap()">Mapa de calor</button><button class="hdr-btn" onclick="closeIntel();mbOpenAnalytics()">Fractal</button></div>
     <div id="intelContent"></div>
+    <div id="cleanIntelContext" hidden><div class="s-label">Rendimiento adicional · cuenta activa</div><div class="clean-context-grid"><div class="s-section">      <div class="stat-row"><span class="stat-row-label">% Diario</span><span class="stat-row-val" id="sDiario">0.00%</span></div>
+      <div class="stat-row"><span class="stat-row-label">% Semanal</span><span class="stat-row-val" id="sSemanal">0.00%</span></div>
+</div>  <div class="s-section">
+    <div class="s-label">Racha actual</div>
+    <div class="streak-box" id="streakBox">
+      <div class="streak-icon" id="streakIcon">—</div>
+      <div>
+        <div class="streak-val" id="streakVal">0</div>
+        <div class="streak-lbl" id="streakLbl">Sin operaciones</div>
+      </div>
+    </div>
+  </div>
+  <div class="s-section">
+    <div class="s-label">Extremos del mes</div>
+    <div style="display:flex;flex-direction:column;gap:4px">
+      <div class="stat-row"><span class="stat-row-label">🏆 Mejor día</span><span class="stat-row-val val-win" id="sBest">—</span></div>
+      <div class="stat-row"><span class="stat-row-label">💀 Peor día</span><span class="stat-row-val val-loss" id="sWorst">—</span></div>
+      <div class="stat-row"><span class="stat-row-label">📅 Días verdes</span><span class="stat-row-val val-win" id="sGreenDays">0</span></div>
+      <div class="stat-row"><span class="stat-row-label">📅 Días rojos</span><span class="stat-row-val val-loss" id="sRedDays">0</span></div>
+    </div>
+  </div>
+  <div class="s-section">
+    <div class="s-label">Consistencia semanal</div>
+    <div class="consistency-row" id="consistencyDots"></div>
+    <div style="margin-top:5px;font-size:8px;color:var(--muted);letter-spacing:0.3px">Verde = ganador · Rojo = pérdida · Gris = sin operar</div>
+  </div>
+</div></div>
   </div>
 </div>
 
