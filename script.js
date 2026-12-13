@@ -1101,3 +1101,39 @@ function shadowMilestones(s,z,rank){const req=['Construir y documentar el sistem
 function shadowApprove(e){e.preventDefault();const f=new FormData(e.target),s=shadowRead(),date=f.get('date'),account=f.get('account').trim();if(!account||!date||date>shadowDate())return;if(!s.approved.some(r=>r.date===date&&r.account===account))s.approved.push({date,account});if(shadowSave(s))shadowRender();}
 function shadowSettings(e){e.preventDefault();const f=new FormData(e.target),s=shadowRead();s.settings={salary:Number(f.get('salary'))||0,expenses:Number(f.get('expenses'))||0};if(shadowSave(s))shadowRender();}
 document.addEventListener('keydown',e=>{if(e.key==='Escape')shadowClose();});
+
+// V7 Batcave — calculadora independiente; no escribe en localStorage ni en trades.
+(function initExecutionCalculator(){
+  function init(){
+    const panel=document.getElementById('executionCalc');if(!panel)return;
+    const el=id=>document.getElementById(id);
+    const ids=['execAsset','execRisk','execSL','execTP','execCosts','execStep'];
+    const money=n=>new Intl.NumberFormat('en-US',{style:'currency',currency:'USD'}).format(n);
+    let copyValue='';
+    function calculate(){
+      const nas=el('execAsset').value==='NAS100',mult=nas?1:10,unit=nas?'puntos':'pips';
+      el('execUnitSL').textContent=unit;el('execUnitTP').textContent=unit;
+      el('execContract').textContent=nas?'NAS: $1 por punto / lote':'Forex: $10 por pip / lote';
+      const [risk,sl,tp,costs,step]=ids.slice(1).map(id=>el(id).value.trim()===''?NaN:Number(el(id).value));
+      copyValue='';el('execCopy').disabled=true;
+      for(const id of ['execLot','execLoss','execGain','execRR'])el(id).textContent='—';
+      el('execNotice').textContent='';
+      if(![risk,sl,tp,costs,step].every(Number.isFinite)||risk<=0||sl<=0||tp<0||costs<0||costs>=risk||step<0.001){el('execNotice').textContent='Revisá riesgo, distancias, reserva y paso de lote.';return;}
+      const raw=(risk-costs)/(sl*mult),q=raw/step;
+      if(!Number.isFinite(q)||q>Number.MAX_SAFE_INTEGER){el('execNotice').textContent='Valores fuera de rango.';return;}
+      const decimals=Math.min(10,Math.max(0,(String(step).split('.')[1]||'').length));
+      let lot=Number((Math.floor(q+1e-10)*step).toFixed(decimals));
+      if(lot*sl*mult+costs>risk+1e-8)lot=Number(Math.max(0,lot-step).toFixed(decimals));
+      el('execRR').textContent='1:'+ (tp/sl).toFixed(2);
+      if(lot<step||lot<=0){el('execLot').textContent=(0).toFixed(decimals);el('execNotice').textContent='El lote mínimo supera el riesgo disponible. No ejecutar.';return;}
+      const loss=lot*sl*mult+costs,gain=lot*tp*mult;
+      if(!Number.isFinite(loss)||!Number.isFinite(gain)){el('execNotice').textContent='Valores fuera de rango.';return;}
+      copyValue=lot.toFixed(decimals);el('execLot').textContent=copyValue;
+      el('execLoss').textContent='−'+money(loss);el('execGain').textContent='+'+money(gain);el('execCopy').disabled=false;
+    }
+    ids.forEach(id=>{el(id).addEventListener('input',calculate);el(id).addEventListener('change',calculate);});
+    el('execCopy').addEventListener('click',async()=>{if(!copyValue)return;try{await navigator.clipboard.writeText(copyValue);el('execNotice').textContent='Lotaje copiado.';}catch(e){el('execNotice').textContent='No se pudo copiar. Lotaje: '+copyValue;}});
+    calculate();
+  }
+  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init,{once:true});else init();
+})();
