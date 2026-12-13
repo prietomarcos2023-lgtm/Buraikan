@@ -159,18 +159,16 @@
     <section class="sp-block execution-calc" id="executionCalc" aria-label="Calculadora de ejecución">
       <div class="execution-heading">◈ CALCULADORA DE EJECUCIÓN</div>
       <div class="execution-fields">
-        <label>Activo<select id="execAsset" class="form-select"><option value="EURUSD">EURUSD</option><option value="GBPUSD">GBPUSD</option><option value="NAS100">NAS100</option></select></label>
+        <label>Activo<select id="execAsset" class="form-select"><option value="EURUSD">EURUSD</option><option value="GBPUSD">GBPUSD</option><option value="NAS100">MNQ (CFD)</option><option value="US500">MES (CFD)</option></select></label>
         <label>Riesgo máximo ($)<input id="execRisk" class="form-input" type="number" min="0.01" step="0.01" value="100"></label>
-        <label>Stop Loss (<span id="execUnitSL">pips</span>)<input id="execSL" class="form-input" type="number" min="0.01" step="any" value="20"></label>
-        <label>Take Profit (<span id="execUnitTP">pips</span>)<input id="execTP" class="form-input" type="number" min="0" step="any" value="40"></label>
-        <label>Reserva costes ($)<input id="execCosts" class="form-input" type="number" min="0" step="0.01" value="0"></label>
-        <label>Paso / mínimo lote<input id="execStep" class="form-input" type="number" min="0.001" step="any" value="0.01"></label>
+        <label><span>SL (<span id="execUnitSL">pips</span>)</span><input id="execSL" class="form-input" type="number" min="0.01" step="any" value="20"></label>
+        <label><span>TP (<span id="execUnitTP">pips</span>)</span><input id="execTP" class="form-input" type="number" min="0" step="any" value="40"></label>
       </div>
       <div class="execution-contract" id="execContract"></div>
       <div class="execution-lot"><span>LOTAJE</span><strong id="execLot">—</strong><button type="button" id="execCopy" class="hdr-btn" disabled>Copiar</button></div>
-      <div class="execution-results" aria-live="polite"><div><span>SL + reserva</span><strong id="execLoss" class="val-loss">—</strong></div><div><span>TP bruto</span><strong id="execGain" class="val-win">—</strong></div><div><span>RR bruto</span><strong id="execRR">—</strong></div></div>
+      <div class="execution-results" aria-live="polite"><div><span>SL estimado</span><strong id="execLoss" class="val-loss">—</strong></div><div><span>TP bruto</span><strong id="execGain" class="val-win">—</strong></div><div><span>RR bruto</span><strong id="execRR">—</strong></div></div>
       <div id="execNotice" class="execution-notice" role="status"></div>
-      <p class="execution-foot">Cuenta USD. Lotes redondeados hacia abajo. Costes y deslizamiento pueden superar la reserva; verificá contrato y mínimo del bróker.</p>
+      <p class="execution-foot">Cuenta USD. Lotes redondeados hacia abajo. Paso y mínimo: 0.01 lote. No incluye costes ni deslizamiento; verificá el contrato del bróker.</p>
     </section>
     </div>
   </div>
