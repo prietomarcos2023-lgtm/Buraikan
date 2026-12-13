@@ -970,7 +970,7 @@ function buildDisciplineForm(t,i){
   const c=t.discipline||{};
   let rows=MB_CHECKS.map(([k,label])=>'<div class="mb-check"><span>'+esc(label)+'</span><select class="form-select mb-answer" id="mb_'+k+'_'+i+'" onchange="syncDisciplineForm('+i+');updateMbScore('+i+')"><option value=""'+(c[k]===undefined||c[k]===''?' selected':'')+'>Sin evaluar</option><option value="yes"'+(c[k]==='yes'?' selected':'')+'>✓ Sí</option><option value="no"'+(c[k]==='no'?' selected':'')+'>✕ No</option></select></div>').join('');
   return '<section class="mb-review"><div class="mb-review-title">◈ DISCIPLINA Y CALIDAD DE EJECUCIÓN <span id="mbScore_'+i+'">'+mbScoreLabel(t)+'</span></div><p class="mb-hint">Marcá cada regla después del trade. Sin evaluar no cuenta como fallo. La rentabilidad no modifica esta puntuación.</p>'+rows+
-  '<div class="mb-grid"><label>Sesgo HTF<select class="form-select" id="mbHtf_'+i+'" onchange="syncDisciplineForm('+i+')">'+mbOptions(['','Alcista','Bajista','Neutral'],t.htfDirection||'')+'</select></label><label>Rango<select class="form-select" id="mbRange_'+i+'" onchange="syncDisciplineForm('+i+')">'+mbOptions(['','H3','H4','H3 + H4','Sin rango'],t.rangeTF||'')+'</select></label><label>Modelo de entrada<select class="form-select" id="mbEntry_'+i+'" onchange="syncDisciplineForm('+i+')">'+mbOptions(['','OB M5','OB M10','OB M15','FVG','CRT','Otro'],t.entryModel||'')+'</select></label><label>R:R planificado<input type="number" min="0" step="0.1" class="form-input" id="mbRR_'+i+'" value="'+esc(t.plannedRR)+'" placeholder="2 (para 1:2)" oninput="syncDisciplineForm('+i+')"></label><label>Riesgo ($)<input type="number" min="0" step="0.01" class="form-input" id="mbRisk_'+i+'" value="'+esc(t.riskAmount)+'" placeholder="25" oninput="syncDisciplineForm('+i+')"></label><label>Error principal<select class="form-select" id="mbError_'+i+'" onchange="syncDisciplineForm('+i+')">'+mbOptions(MB_ERRORS,t.errorTag||'')+'</select></label></div><label class="mb-full-label">Lección / mejora para el próximo trade<textarea class="form-textarea" id="mbLesson_'+i+'" placeholder="¿Qué repetir o cambiar?" oninput="syncDisciplineForm('+i+')">'+esc(t.lesson||'')+'</textarea></label></section>';
+  '<div class="mb-grid"><label>Sesgo HTF<select class="form-select" id="mbHtf_'+i+'" onchange="syncDisciplineForm('+i+')">'+mbOptions(['','Alcista','Bajista','Neutral'],t.htfDirection||'')+'</select></label><label>Rango<select class="form-select" id="mbRange_'+i+'" onchange="syncDisciplineForm('+i+')">'+mbOptions(['','H3','H4','H3 + H4','Sin rango'],t.rangeTF||'')+'</select></label><label>Modelo de entrada<select class="form-select" id="mbEntry_'+i+'" onchange="syncDisciplineForm('+i+')">'+mbOptions(['','OB M5','OB M10','OB M15','FVG','CRT','Otro'],t.entryModel||'')+'</select></label><label>R:R planificado<input type="number" min="0" step="0.01" class="form-input" id="mbRR_'+i+'" value="'+esc(t.plannedRR)+'" placeholder="1.50 (para 1:1.50)" oninput="syncDisciplineForm('+i+')"></label><label>Riesgo ($)<input type="number" min="0" step="0.01" class="form-input" id="mbRisk_'+i+'" value="'+esc(t.riskAmount)+'" placeholder="25" oninput="syncDisciplineForm('+i+')"></label><label>R realizado (automático)<output class="form-input" style="display:block" id="mbActualR_'+i+'">'+mbActualRLabel(t)+'</output></label><label>Error principal<select class="form-select" id="mbError_'+i+'" onchange="syncDisciplineForm('+i+')">'+mbOptions(MB_ERRORS,t.errorTag||'')+'</select></label></div><label class="mb-full-label">Lección / mejora para el próximo trade<textarea class="form-textarea" id="mbLesson_'+i+'" placeholder="¿Qué repetir o cambiar?" oninput="syncDisciplineForm('+i+')">'+esc(t.lesson||'')+'</textarea></label></section>';
 }
 function syncDisciplineForm(i){
   const t=currentDayTrades[i];if(!t)return;
@@ -978,7 +978,10 @@ function syncDisciplineForm(i){
   MB_CHECKS.forEach(([k])=>{const el=document.getElementById('mb_'+k+'_'+i);if(el)t.discipline[k]=el.value;});
   const fields=[['mbHtf','htfDirection'],['mbRange','rangeTF'],['mbEntry','entryModel'],['mbRR','plannedRR'],['mbRisk','riskAmount'],['mbError','errorTag'],['mbLesson','lesson']];
   fields.forEach(([id,prop])=>{const el=document.getElementById(id+'_'+i);if(el)t[prop]=el.value;});
+  const out=document.getElementById('mbActualR_'+i);if(out)out.textContent=mbActualRLabel(t);
 }
+function mbActualR(t){const risk=Number(t.riskAmount),result=Number(t.result);return t.result!==''&&t.result!=null&&Number.isFinite(result)&&Number.isFinite(risk)&&risk>0?result/risk:null;}
+function mbActualRLabel(t){const r=mbActualR(t);return r===null?'N/D':(r>0?'+':'')+r.toFixed(2)+'R';}
 function mbScore(t){const vals=MB_CHECKS.map(([k])=>(t.discipline||{})[k]).filter(v=>v==='yes'||v==='no');return {ok:vals.filter(v=>v==='yes').length,answered:vals.length,score:vals.length?100*vals.filter(v=>v==='yes').length/vals.length:null};}
 function mbScoreLabel(t){const s=mbScore(t);return s.score===null?'Sin evaluar':s.score.toFixed(0)+'% ('+s.answered+'/'+MB_CHECKS.length+')';}
 function updateMbScore(i){const el=document.getElementById('mbScore_'+i);if(el)el.textContent=mbScoreLabel(currentDayTrades[i]);}
@@ -1018,7 +1021,7 @@ exportCalendarPDF=function(){
  return mbOriginalExportCalendarPDF();
  }finally{window.open=oldOpen;}
 };
-function mbMakeCsv(trades){const rows=[['Fecha','Trade','Par','Sesión','Hora entrada PY','Hora salida PY','Salida día siguiente','Duración min','Setup','HTF','Rango','Entrada','Resultado USD','Riesgo USD','R planificado','R realizado','Disciplina pct','Checks evaluados','Error','Lección','Notas']];trades.forEach(t=>{const score=mbScore(t),rr=Number(t.riskAmount)>0?(t.result/Number(t.riskAmount)).toFixed(2):'';rows.push([t.date,t.tradeNumber,t.pair,t.session,validTradeTime(t.entryTime),validTradeTime(t.exitTime),t.exitTime?(t.exitNextDay?'Sí':'No'):'',tradeDuration(t)??'',t.setupType,t.htfDirection,t.rangeTF,t.entryModel,t.result,t.riskAmount,t.plannedRR,rr,score.score===null?'':score.score.toFixed(0),score.answered,t.errorTag,t.lesson,t.notas]);});return '\uFEFF'+rows.map(row=>row.map(v=>'"'+String(v??'').replace(/"/g,'""')+'"').join(',')).join('\r\n');}
+function mbMakeCsv(trades){const rows=[['Fecha','Trade','Par','Sesión','Hora entrada PY','Hora salida PY','Salida día siguiente','Duración min','Setup','HTF','Rango','Entrada','Resultado USD','Riesgo USD','R planificado','R realizado','Disciplina pct','Checks evaluados','Error','Lección','Notas']];trades.forEach(t=>{const score=mbScore(t),rr=mbActualR(t)??'';rows.push([t.date,t.tradeNumber,t.pair,t.session,validTradeTime(t.entryTime),validTradeTime(t.exitTime),t.exitTime?(t.exitNextDay?'Sí':'No'):'',tradeDuration(t)??'',t.setupType,t.htfDirection,t.rangeTF,t.entryModel,t.result,t.riskAmount,t.plannedRR,rr,score.score===null?'':score.score.toFixed(0),score.answered,t.errorTag,t.lesson,t.notas]);});return '\uFEFF'+rows.map(row=>row.map(v=>'"'+String(v??'').replace(/"/g,'""')+'"').join(',')).join('\r\n');}
 function mbDownload(blob,name){const a=document.createElement('a'),url=URL.createObjectURL(blob);a.href=url;a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),15000);}
 // Native ZIP writer (store method, CRC32). No external libraries or servers.
 function mbCrc(bytes){let crc=0xffffffff;for(const b of bytes){crc^=b;for(let i=0;i<8;i++)crc=(crc>>>1)^((crc&1)?0xedb88320:0);}return(crc^0xffffffff)>>>0;}
@@ -1107,18 +1110,19 @@ document.addEventListener('keydown',e=>{if(e.key==='Escape')shadowClose();});
   function init(){
     const panel=document.getElementById('executionCalc');if(!panel)return;
     const el=id=>document.getElementById(id);
-    const ids=['execAsset','execRisk','execSL','execTP','execCosts','execStep'];
+    const ids=['execAsset','execRisk','execSL','execTP'];
     const money=n=>new Intl.NumberFormat('en-US',{style:'currency',currency:'USD'}).format(n);
     let copyValue='';
     function calculate(){
-      const nas=el('execAsset').value==='NAS100',mult=nas?1:10,unit=nas?'puntos':'pips';
+      const asset=el('execAsset').value, index=asset==='NAS100'||asset==='US500',mult=index?1:10,unit=index?'puntos':'pips';
       el('execUnitSL').textContent=unit;el('execUnitTP').textContent=unit;
-      el('execContract').textContent=nas?'NAS: $1 por punto / lote':'Forex: $10 por pip / lote';
-      const [risk,sl,tp,costs,step]=ids.slice(1).map(id=>el(id).value.trim()===''?NaN:Number(el(id).value));
+      el('execContract').textContent=index?(asset==='US500'?'US500 CFD: $1 por punto / lote':'NAS CFD: $1 por punto / lote (según tu especificación)'):'Forex: $10 por pip / lote';
+      const [risk,sl,tp]=ids.slice(1).map(id=>el(id).value.trim()===''?NaN:Number(el(id).value));
+      const costs=0,step=0.01;
       copyValue='';el('execCopy').disabled=true;
       for(const id of ['execLot','execLoss','execGain','execRR'])el(id).textContent='—';
       el('execNotice').textContent='';
-      if(![risk,sl,tp,costs,step].every(Number.isFinite)||risk<=0||sl<=0||tp<0||costs<0||costs>=risk||step<0.001){el('execNotice').textContent='Revisá riesgo, distancias, reserva y paso de lote.';return;}
+      if(![risk,sl,tp,costs,step].every(Number.isFinite)||risk<=0||sl<=0||tp<0||costs<0||costs>=risk||step<0.001){el('execNotice').textContent='Revisá riesgo, SL y TP.';return;}
       const raw=(risk-costs)/(sl*mult),q=raw/step;
       if(!Number.isFinite(q)||q>Number.MAX_SAFE_INTEGER){el('execNotice').textContent='Valores fuera de rango.';return;}
       const decimals=Math.min(10,Math.max(0,(String(step).split('.')[1]||'').length));
