@@ -77,19 +77,19 @@ function saveSetupQFromModal(){
   saveSetupQ();closeSetupQModal();renderStatusPanel();toast('Tabla de calidad actualizada');
 }
 let currentDayTrades=[],activeTradeTab=0,activeImgTradeIdx=0,activeImgSlotIdx=0;
-// Orden de capturas v2: HTF/Bias, Rango H3/H4 a favor, Entry OB, Resultado.
-// Los registros antiguos tienen 3 slots: preservamos entrada y resultado al insertar el nuevo slot.
-const IMG_LABELS=['HTF / Bias','Rango H3/H4 a favor','Entry OB','Resultado'];
+// v3: se conserva cada captura antigua junto a su nota.
+const IMG_LABELS=['HTF / Bias','Rango H3/H4 a favor','Rango H1/H1 PO3 a favor','Entrada (OB / CRT / PO3)','Resultado'];
 function normalizeTradeImages(t){
   const images=Array.isArray(t.images)?t.images:[];
   const notes=Array.isArray(t.imageNotas)?t.imageNotas:[];
-  const isLegacy=images.length<4;
+  const n=Math.max(images.length,notes.length);
+  const order=n<4?[0,null,null,1,2]:n===4?[0,1,null,2,3]:[0,1,2,3,4];
   return {...t,
-    images:isLegacy?[images[0]||null,null,images[1]||null,images[2]||null]:[images[0]||null,images[1]||null,images[2]||null,images[3]||null],
-    imageNotas:isLegacy?[notes[0]||'','',notes[1]||'',notes[2]||'']:[notes[0]||'',notes[1]||'',notes[2]||'',notes[3]||'']
+    images:order.map(i=>i===null?null:images[i]||null),
+    imageNotas:order.map(i=>i===null?'':notes[i]||'')
   };
 }
-const EMPTY_TRADE=()=>({type:null,result:'',pair:'',session:'',executionType:'',setupType:'',setup:'',notas:'',images:[null,null,null,null],imageNotas:['','','',''],discipline:{},confluences:{},errorTag:'',lesson:'',htfDirection:'',rangeTF:'',entryModel:'',plannedRR:'',riskAmount:'',entryTime:'',exitTime:'',exitNextDay:false});
+const EMPTY_TRADE=()=>({type:null,result:'',pair:'',session:'',executionType:'',setupType:'',setup:'',notas:'',images:IMG_LABELS.map(()=>null),imageNotas:IMG_LABELS.map(()=>''),discipline:{},confluences:{},errorTag:'',lesson:'',htfDirection:'',rangeTF:'',entryModel:'',plannedRR:'',riskAmount:'',entryTime:'',exitTime:'',exitNextDay:false});
 const SESSION_OPTIONS=['Asia','London Lunch','New York'];
 function normalizeSessionValue(s){
   const v=String(s||'').trim();
@@ -273,7 +273,7 @@ function migrateAllData(){
     if(!data[k])return;
     if(!Array.isArray(data[k].trades)){
       data[k]=migrateEntry(data[k]);changed=true;
-    }else if(data[k].trades.some(t=>!Array.isArray(t.images)||t.images.length<4)){
+    }else if(data[k].trades.some(t=>!Array.isArray(t.images)||t.images.length<IMG_LABELS.length)){
       data[k]=migrateEntry(data[k]);changed=true;
     }
   });
@@ -539,7 +539,7 @@ function buildTradePanel(t,i){
   const currentSession=normalizeSessionValue(t.session);
   const sessOpts=SESSION_OPTIONS.map(function(v){return '<option value="'+v+'"'+(currentSession===v?' selected':'')+'>'+v+'</option>';}).join('');
   const execOpts=[['buena','Buena'],['mala','Mala'],['emocional','Emocional']].map(function(x){return '<option value="'+x[0]+'"'+(t.executionType===x[0]?' selected':'')+'>'+x[1]+'</option>';}).join('');
-  const setupOpts='<option value="">-- Setup --</option><option value="Rango CRT - Order Block"'+(t.setupType==='Rango CRT - Order Block'?' selected':'')+'>Rango CRT - Order Block</option><option value="Rango CRT - Continuacion"'+(t.setupType==='Rango CRT - Continuacion'?' selected':'')+'>Rango CRT - Continuacion</option><option value="Rango CRT - Buy Stop / Sell Stop M1"'+(t.setupType==='Rango CRT - Buy Stop / Sell Stop M1'?' selected':'')+'>Rango CRT - Buy Stop / Sell Stop M1</option>';
+  const setupOpts='<option value="">-- Setup --</option>'+mbOptions(['Rango CRT - Order Block','Rango CRT - Continuacion','Rango CRT - Buy Stop / Sell Stop M1','H1 CRT','H1 PO3'],t.setupType);
   const imgLabels=IMG_LABELS;
   let imgHTML='';
   for(let si=0;si<IMG_LABELS.length;si++){
@@ -553,7 +553,7 @@ function buildTradePanel(t,i){
     imgHTML+='<textarea class="form-textarea" id="imgNota_'+i+'_'+si+'" placeholder="Nota de esta imagen..." rows="2" oninput="onImgNotaInput('+i+','+si+')" style="margin-top:4px;font-size:11px;min-height:38px">'+esc(nota)+'</textarea>';
     imgHTML+='</div>';
   }
-  return '<div class="trade-panel" id="tradePanel'+i+'" style="display:none"><div class="result-type"><button class="type-btn'+(t.type==='TP'?' tp-active':'')+'" id="btnTP_'+i+'" onclick="setTradeType('+i+',\'TP\')">TP Ganado</button><button class="type-btn'+(t.type==='BE'?' be-active':'')+'" id="btnBE_'+i+'" onclick="setTradeType('+i+',\'BE\')">BE</button><button class="type-btn'+(t.type==='SL'?' sl-active':'')+'" id="btnSL_'+i+'" onclick="setTradeType('+i+',\'SL\')">SL Perdido</button></div><div class="form-row"><div class="form-group"><label class="form-label">Resultado ($)</label><input type="number" class="form-input" id="fRes_'+i+'" placeholder="45.50" step="0.01" value="'+esc(t.result)+'" oninput="onTradeInput('+i+')"></div><div class="form-group"><label class="form-label">Par</label><select class="form-select" id="fPair_'+i+'" onchange="onTradeInput('+i+')"><option value="">-- Par --</option>'+pairOpts+'</select></div></div><div class="form-row-3"><div class="form-group"><label class="form-label">Sesion</label><select class="form-select" id="fSess_'+i+'" onchange="onTradeInput('+i+')"><option value="">-- Sesion --</option>'+sessOpts+'</select></div><div class="form-group"><label class="form-label">Ejecucion</label><select class="form-select" id="fExec_'+i+'" onchange="onTradeInput('+i+')"><option value="">-- Ejecucion --</option>'+execOpts+'</select></div><div class="form-group"><label class="form-label">Setup CRT</label><select class="form-select" id="fSetupType_'+i+'" onchange="onTradeInput('+i+')">'+setupOpts+'</select></div></div>'+tradeTimeFields(t,i)+'<div class="form-row"><div class="form-group full"><label class="form-label">Detalle entrada</label><input type="text" class="form-input" id="fSetup_'+i+'" placeholder="Purge + OB H1 + FVG M5" value="'+esc(t.setup)+'" oninput="onTradeInput('+i+')"></div></div><div class="form-row"><div class="form-group full"><label class="form-label">Notas del trade</label><textarea class="form-textarea" id="fNotas_'+i+'" placeholder="Que salio bien? Que mejorar?" oninput="onTradeInput('+i+')">'+esc(t.notas)+'</textarea></div></div><div class="form-group" style="margin-top:12px"><label class="form-label">Screenshots (4 imágenes con notas)</label>'+imgHTML+'</div>'+buildDisciplineForm(t,i)+'</div>';
+  return '<div class="trade-panel" id="tradePanel'+i+'" style="display:none"><div class="result-type"><button class="type-btn'+(t.type==='TP'?' tp-active':'')+'" id="btnTP_'+i+'" onclick="setTradeType('+i+',\'TP\')">TP Ganado</button><button class="type-btn'+(t.type==='BE'?' be-active':'')+'" id="btnBE_'+i+'" onclick="setTradeType('+i+',\'BE\')">BE</button><button class="type-btn'+(t.type==='SL'?' sl-active':'')+'" id="btnSL_'+i+'" onclick="setTradeType('+i+',\'SL\')">SL Perdido</button></div><div class="form-row"><div class="form-group"><label class="form-label">Resultado ($)</label><input type="number" class="form-input" id="fRes_'+i+'" placeholder="45.50" step="0.01" value="'+esc(t.result)+'" oninput="onTradeInput('+i+')"></div><div class="form-group"><label class="form-label">Par</label><select class="form-select" id="fPair_'+i+'" onchange="onTradeInput('+i+')"><option value="">-- Par --</option>'+pairOpts+'</select></div></div><div class="form-row-3"><div class="form-group"><label class="form-label">Sesion</label><select class="form-select" id="fSess_'+i+'" onchange="onTradeInput('+i+')"><option value="">-- Sesion --</option>'+sessOpts+'</select></div><div class="form-group"><label class="form-label">Ejecucion</label><select class="form-select" id="fExec_'+i+'" onchange="onTradeInput('+i+')"><option value="">-- Ejecucion --</option>'+execOpts+'</select></div><div class="form-group"><label class="form-label">Setup CRT</label><select class="form-select" id="fSetupType_'+i+'" onchange="onTradeInput('+i+')">'+setupOpts+'</select></div></div>'+tradeTimeFields(t,i)+'<div class="form-row"><div class="form-group full"><label class="form-label">Detalle entrada</label><input type="text" class="form-input" id="fSetup_'+i+'" placeholder="Purge + OB H1 + FVG M5" value="'+esc(t.setup)+'" oninput="onTradeInput('+i+')"></div></div><div class="form-row"><div class="form-group full"><label class="form-label">Notas del trade</label><textarea class="form-textarea" id="fNotas_'+i+'" placeholder="Que salio bien? Que mejorar?" oninput="onTradeInput('+i+')">'+esc(t.notas)+'</textarea></div></div><div class="form-group" style="margin-top:12px"><label class="form-label">Screenshots ('+IMG_LABELS.length+' imágenes con notas)</label>'+imgHTML+'</div>'+buildDisciplineForm(t,i)+'</div>';
 }
 
 function switchTradeTab(idx){
@@ -674,7 +674,7 @@ function saveDay(){
   if(!tradesWithData.length){delete data[k];saveAccountData(activeAccountId,data);closeTradeModal();renderCalendar();toast('Sin trades -- dia limpiado');return;}
   const totalResult=tradesWithData.reduce(function(s,t){return s+(parseFloat(t.result)||0);},0);
   currentDayTrades.forEach((t,i)=>syncDisciplineForm(i));
-  const cleanTrades=currentDayTrades.map(function(t){return{type:t.type,result:t.result!==''?parseFloat(t.result):'',pair:t.pair,session:normalizeSessionValue(t.session),executionType:t.executionType,setupType:t.setupType,setup:t.setup,notas:t.notas,images:[t.images[0]||null,t.images[1]||null,t.images[2]||null,t.images[3]||null],imageNotas:[t.imageNotas[0]||'',t.imageNotas[1]||'',t.imageNotas[2]||'',t.imageNotas[3]||''],discipline:t.discipline||{},confluences:t.confluences||{},errorTag:t.errorTag||'',lesson:t.lesson||'',htfDirection:t.htfDirection||'',rangeTF:t.rangeTF||'',entryModel:t.entryModel||'',plannedRR:t.plannedRR||'',riskAmount:t.riskAmount||'',entryTime:validTradeTime(t.entryTime),exitTime:validTradeTime(t.exitTime),exitNextDay:!!t.exitNextDay};});
+  const cleanTrades=currentDayTrades.map(function(t){return{type:t.type,result:t.result!==''?parseFloat(t.result):'',pair:t.pair,session:normalizeSessionValue(t.session),executionType:t.executionType,setupType:t.setupType,setup:t.setup,notas:t.notas,images:IMG_LABELS.map((_,i)=>t.images[i]||null),imageNotas:IMG_LABELS.map((_,i)=>t.imageNotas[i]||''),discipline:t.discipline||{},confluences:t.confluences||{},errorTag:t.errorTag||'',lesson:t.lesson||'',htfDirection:t.htfDirection||'',rangeTF:t.rangeTF||'',entryModel:t.entryModel||'',plannedRR:t.plannedRR||'',riskAmount:t.riskAmount||'',entryTime:validTradeTime(t.entryTime),exitTime:validTradeTime(t.exitTime),exitNextDay:!!t.exitNextDay};});
   data[k]={trades:cleanTrades,totalResult:totalResult,weekday:weekdays[dateObj.getDay()],accountId:activeAccountId,result:totalResult,type:cleanTrades[0]?cleanTrades[0].type:null,pair:cleanTrades[0]?cleanTrades[0].pair:'',session:cleanTrades[0]?normalizeSessionValue(cleanTrades[0].session):''};
   saveAccountData(activeAccountId,data);
   if(activeAccountId==='default')localStorage.setItem('mtj_data',JSON.stringify(data));
@@ -956,7 +956,7 @@ window.addEventListener('resize',drawEquityChart);
 // ═══ MAREBLU v5: disciplina, revisión guiada y exportaciones ═══
 const MB_CHECKS=[
  ['bias','Respeté el sesgo HTF'],
- ['range','Operé un rango H3/H4 a favor'],
+ ['range','Operé un rango H1/H3/H4 a favor'],
  ['confirmation','Esperé confirmación para entrar'],
  ['risk','Respeté el riesgo y el stop planificado'],
  ['fomo','Evité FOMO y entradas impulsivas'],
@@ -973,7 +973,7 @@ function buildDisciplineForm(t,i){
   const c=t.discipline||{};
   let rows=MB_CHECKS.map(([k,label])=>'<div class="mb-check"><span>'+esc(label)+'</span><select class="form-select mb-answer" id="mb_'+k+'_'+i+'" onchange="syncDisciplineForm('+i+');updateMbScore('+i+')"><option value=""'+(c[k]===undefined||c[k]===''?' selected':'')+'>Sin evaluar</option><option value="yes"'+(c[k]==='yes'?' selected':'')+'>✓ Sí</option><option value="no"'+(c[k]==='no'?' selected':'')+'>✕ No</option></select></div>').join('');
   return '<section class="mb-review"><div class="mb-review-title">◈ DISCIPLINA Y CALIDAD DE EJECUCIÓN <span id="mbScore_'+i+'">'+mbScoreLabel(t)+'</span></div><p class="mb-hint">Marcá cada regla después del trade. Sin evaluar no cuenta como fallo. La rentabilidad no modifica esta puntuación.</p>'+rows+mbConfluenceRows(t,i)+
-  '<div class="mb-grid"><label>Sesgo HTF<select class="form-select" id="mbHtf_'+i+'" onchange="syncDisciplineForm('+i+')">'+mbOptions(['','Alcista','Bajista','Neutral'],t.htfDirection||'')+'</select></label><label>Rango<select class="form-select" id="mbRange_'+i+'" onchange="syncDisciplineForm('+i+')">'+mbOptions(['','H3','H4','H3 + H4','Sin rango'],t.rangeTF||'')+'</select></label><label>Modelo de entrada<select class="form-select" id="mbEntry_'+i+'" onchange="syncDisciplineForm('+i+')">'+mbOptions(['','OB M5','OB M10','OB M15','FVG','CRT','Otro'],t.entryModel||'')+'</select></label><label>R:R planificado<input type="number" min="0" step="0.01" class="form-input" id="mbRR_'+i+'" value="'+esc(t.plannedRR)+'" placeholder="1.50 (para 1:1.50)" oninput="syncDisciplineForm('+i+')"></label><label>Riesgo ($)<input type="number" min="0" step="0.01" class="form-input" id="mbRisk_'+i+'" value="'+esc(t.riskAmount)+'" placeholder="25" oninput="syncDisciplineForm('+i+')"></label><label>R realizado (automático)<output class="form-input" style="display:block" id="mbActualR_'+i+'">'+mbActualRLabel(t)+'</output></label><label>Error principal<select class="form-select" id="mbError_'+i+'" onchange="syncDisciplineForm('+i+')">'+mbOptions(MB_ERRORS,t.errorTag||'')+'</select></label></div><label class="mb-full-label">Lección / mejora para el próximo trade<textarea class="form-textarea" id="mbLesson_'+i+'" placeholder="¿Qué repetir o cambiar?" oninput="syncDisciplineForm('+i+')">'+esc(t.lesson||'')+'</textarea></label></section>';
+  '<div class="mb-grid"><label>Sesgo HTF<select class="form-select" id="mbHtf_'+i+'" onchange="syncDisciplineForm('+i+')">'+mbOptions(['','Alcista','Bajista','Neutral'],t.htfDirection||'')+'</select></label><label>Rango<select class="form-select" id="mbRange_'+i+'" onchange="syncDisciplineForm('+i+')">'+mbOptions(['','H1 — Continuación','H3','H4','H3 + H4','Sin rango'],t.rangeTF||'')+'</select><small class="mb-hint" id="h1Hint_'+i+'"'+(t.rangeTF==='H1 — Continuación'?'':' hidden')+'>Continuación en H1 tras el desarrollo del CRT de H4.</small></label><label>Modelo de entrada<select class="form-select" id="mbEntry_'+i+'" onchange="syncDisciplineForm('+i+')">'+mbOptions(['','OB M5','OB M10','OB M15','FVG','CRT','H1 CRT','H1 PO3','Otro'],t.entryModel||'')+'</select></label><label>R:R planificado<input type="number" min="0" step="0.01" class="form-input" id="mbRR_'+i+'" value="'+esc(t.plannedRR)+'" placeholder="1.50 (para 1:1.50)" oninput="syncDisciplineForm('+i+')"></label><label>Riesgo ($)<input type="number" min="0" step="0.01" class="form-input" id="mbRisk_'+i+'" value="'+esc(t.riskAmount)+'" placeholder="25" oninput="syncDisciplineForm('+i+')"></label><label>R realizado (automático)<output class="form-input" style="display:block" id="mbActualR_'+i+'">'+mbActualRLabel(t)+'</output></label><label>Error principal<select class="form-select" id="mbError_'+i+'" onchange="syncDisciplineForm('+i+')">'+mbOptions(MB_ERRORS,t.errorTag||'')+'</select></label></div><label class="mb-full-label">Lección / mejora para el próximo trade<textarea class="form-textarea" id="mbLesson_'+i+'" placeholder="¿Qué repetir o cambiar?" oninput="syncDisciplineForm('+i+')">'+esc(t.lesson||'')+'</textarea></label></section>';
 }
 function syncDisciplineForm(i){
   const t=currentDayTrades[i];if(!t)return;
@@ -983,7 +983,7 @@ function syncDisciplineForm(i){
   MB_CONFLUENCES.forEach(([k])=>{const el=document.getElementById('mb_conf_'+k+'_'+i);if(el)t.confluences[k]=el.value;});
   const fields=[['mbHtf','htfDirection'],['mbRange','rangeTF'],['mbEntry','entryModel'],['mbRR','plannedRR'],['mbRisk','riskAmount'],['mbError','errorTag'],['mbLesson','lesson']];
   fields.forEach(([id,prop])=>{const el=document.getElementById(id+'_'+i);if(el)t[prop]=el.value;});
-  const out=document.getElementById('mbActualR_'+i);if(out)out.textContent=mbActualRLabel(t);
+  const hint=document.getElementById('h1Hint_'+i);if(hint)hint.hidden=t.rangeTF!=='H1 — Continuación';const out=document.getElementById('mbActualR_'+i);if(out)out.textContent=mbActualRLabel(t);
 }
 function mbActualR(t){const risk=Number(t.riskAmount),result=Number(t.result);return t.result!==''&&t.result!=null&&Number.isFinite(result)&&Number.isFinite(risk)&&risk>0?result/risk:null;}
 function mbActualRLabel(t){const r=mbActualR(t);return r===null?'N/D':(r>0?'+':'')+r.toFixed(2)+'R';}
